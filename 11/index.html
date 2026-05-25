@@ -1,0 +1,1045 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>KnowBook Demo - CoursePilot AI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --pink:#FF6BA8;--pink-light:#FFD6EA;--pink-deep:#D63F7E;
+  --lavender:#B08AE8;--lavender-light:#EDE4FF;--lavender-deep:#7C4DCA;
+  --mint:#5DDEC9;--mint-light:#CCFAF3;
+  --gold:#FFCC5C;--gold-light:#FFF3CC;
+  --cream:#FEF7FA;--cream2:#FDF0F6;
+  --white:#FFFFFF;
+  --text-head:#2A1245;--text-body:#4A3060;--text-muted:#9B7EB8;--text-hint:#C4AAD8;
+  --border:#F0D5EB;--border-strong:#E0B5D0;
+  --shadow:0 4px 24px rgba(180,80,150,0.10);
+  --shadow-card:0 2px 12px rgba(160,60,130,0.08);
+  --r-sm:10px;--r-md:16px;--r-lg:22px;--r-xl:32px;
+  --sidebar-w:226px;
+  --font:Nunito,'Noto Sans SC',sans-serif;
+}
+html,body{height:100%;font-family:var(--font);background:var(--cream);color:var(--text-body);font-size:15px;line-height:1.6}
+
+/* ── SCROLLBAR ── */
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--pink-light);border-radius:6px}
+
+/* ── SPARKLES BG ── */
+body::before{
+  content:'';position:fixed;inset:0;z-index:0;pointer-events:none;
+  background:
+    radial-gradient(circle at 12% 18%, rgba(255,107,168,.07) 0%, transparent 40%),
+    radial-gradient(circle at 88% 76%, rgba(176,138,232,.09) 0%, transparent 38%),
+    radial-gradient(circle at 60% 10%, rgba(93,222,201,.06) 0%, transparent 30%),
+    radial-gradient(circle at 30% 90%, rgba(255,204,92,.06) 0%, transparent 30%);
+}
+body::after{
+  content:'✦  ✧  ✦  ✧  ✦  ✧  ✦  ✧  ✦  ✧  ✦  ✧  ✦  ✧  ✦  ✧';
+  position:fixed;top:0;left:0;width:200%;height:100%;z-index:0;pointer-events:none;
+  font-size:10px;line-height:3.4em;letter-spacing:3.2em;word-spacing:3em;
+  color:rgba(255,107,168,.09);white-space:pre-wrap;overflow:hidden;
+}
+
+/* ── LAYOUT ── */
+.app-shell{position:relative;z-index:1;display:flex;min-height:100vh}
+
+/* ── SIDEBAR ── */
+.sidebar{
+  width:var(--sidebar-w);min-width:var(--sidebar-w);
+  background:linear-gradient(180deg,#2A0F50 0%,#4A2285 45%,#6B3EB8 80%,#8A55D0 100%);
+  display:flex;flex-direction:column;gap:0;padding:0 0 2rem;
+  position:sticky;top:0;height:100vh;overflow-y:auto;
+  box-shadow:4px 0 32px rgba(80,20,120,.25);
+}
+.sidebar::before{
+  content:'';position:absolute;top:0;right:0;width:1px;height:100%;
+  background:linear-gradient(180deg,transparent,rgba(255,107,168,.5),rgba(176,138,232,.4),transparent);
+}
+
+/* brand */
+.brand{
+  display:flex;align-items:center;gap:12px;padding:28px 22px 20px;
+  border-bottom:1px solid rgba(255,255,255,.08);
+}
+.brand-mark{
+  width:42px;height:42px;border-radius:14px;flex-shrink:0;
+  background:linear-gradient(135deg,var(--pink),var(--lavender));
+  display:flex;align-items:center;justify-content:center;
+  font-weight:900;font-size:20px;color:#fff;letter-spacing:-1px;
+  box-shadow:0 4px 16px rgba(255,107,168,.4),inset 0 1px 0 rgba(255,255,255,.3);
+}
+.brand strong{display:block;color:#fff;font-size:17px;font-weight:800;letter-spacing:.2px}
+.brand span{font-size:11px;color:rgba(255,255,255,.5);letter-spacing:.5px;font-weight:600;text-transform:uppercase}
+
+/* nav */
+.nav{padding:18px 14px 12px;display:flex;flex-direction:column;gap:4px}
+.nav-button{
+  all:unset;cursor:pointer;padding:10px 14px;border-radius:var(--r-md);
+  font-family:var(--font);font-size:14px;font-weight:700;color:rgba(255,255,255,.6);
+  transition:all .2s;position:relative;
+}
+.nav-button:hover{color:#fff;background:rgba(255,255,255,.1)}
+.nav-button.active{
+  color:#fff;
+  background:linear-gradient(90deg,rgba(255,107,168,.35),rgba(176,138,232,.25));
+  box-shadow:inset 3px 0 0 var(--pink);
+}
+.nav-button.active::after{
+  content:'✦';position:absolute;right:12px;top:50%;transform:translateY(-50%);
+  font-size:10px;color:var(--gold);animation:twinkle 1.8s ease-in-out infinite;
+}
+@keyframes twinkle{0%,100%{opacity:1;transform:translateY(-50%) scale(1)}50%{opacity:.4;transform:translateY(-50%) scale(.7)}}
+
+/* side panel */
+.side-panel{margin:16px 14px 0;padding:16px;background:rgba(255,255,255,.06);border-radius:var(--r-md);border:1px solid rgba(255,255,255,.1)}
+.side-panel .eyebrow{font-size:10px;text-transform:uppercase;letter-spacing:.8px;color:rgba(255,255,255,.4);font-weight:700;margin-bottom:10px}
+.mini-stats{display:flex;gap:6px}
+.mini-stats>div{flex:1;background:rgba(255,255,255,.07);border-radius:var(--r-sm);padding:8px 6px;text-align:center}
+.mini-stats dt{font-size:10px;color:rgba(255,255,255,.4);font-weight:600;text-transform:uppercase;letter-spacing:.5px}
+.mini-stats dd{font-size:18px;font-weight:800;color:#fff;margin-top:1px}
+
+/* ── MAIN ── */
+.main{flex:1;min-width:0;padding:0 32px 48px;overflow-y:auto}
+
+/* ── TOPBAR ── */
+.topbar{
+  padding:36px 0 24px;border-bottom:1px solid var(--border);margin-bottom:28px;
+  display:flex;justify-content:space-between;align-items:flex-start;gap:20px;
+}
+.topbar .eyebrow{font-size:11px;text-transform:uppercase;letter-spacing:1px;color:var(--pink);font-weight:700;margin-bottom:6px}
+.topbar h1{
+  font-size:28px;font-weight:900;
+  background:linear-gradient(90deg,var(--pink-deep),var(--lavender-deep));
+  -webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;
+  line-height:1.2;margin-bottom:8px;
+}
+.topbar-copy{color:var(--text-muted);font-size:14px;max-width:540px}
+.capability-strip{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.capability-strip span{
+  padding:5px 14px;border-radius:20px;font-size:12px;font-weight:700;
+  background:var(--lavender-light);color:var(--lavender-deep);
+  border:1px solid rgba(176,138,232,.3);
+}
+.capability-strip span:nth-child(2n){background:var(--pink-light);color:var(--pink-deep);border-color:rgba(255,107,168,.25)}
+.capability-strip span:nth-child(3n){background:var(--mint-light);color:#0F8070;border-color:rgba(93,222,201,.3)}
+.status-strip{display:flex;gap:8px;flex-shrink:0;padding-top:6px}
+.status-pill{
+  padding:5px 14px;border-radius:20px;font-size:12px;font-weight:700;
+  background:var(--mint-light);color:#0A7060;border:1px solid var(--mint);
+  white-space:nowrap;
+}
+.status-pill.muted{background:var(--lavender-light);color:var(--lavender-deep);border-color:rgba(176,138,232,.4)}
+
+/* ── API BAR ── */
+.api-bar{
+  display:flex;flex-wrap:wrap;align-items:center;gap:14px;
+  padding:14px 18px;border-radius:var(--r-lg);margin-bottom:28px;
+  background:linear-gradient(90deg,var(--lavender-light),#FFF0F8);
+  border:1px solid rgba(176,138,232,.25);
+}
+.api-bar-title strong{font-size:14px;color:var(--text-head);display:block;font-weight:800}
+.api-bar-title span{font-size:11px;color:var(--text-muted)}
+.switch-row{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:var(--text-body);cursor:pointer}
+.switch-row input[type=checkbox]{accent-color:var(--pink);width:16px;height:16px;cursor:pointer}
+.api-url-field{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text-muted)}
+.api-url-field input{
+  padding:6px 12px;border-radius:var(--r-sm);border:1px solid var(--border-strong);
+  font-family:var(--font);font-size:12px;color:var(--text-body);
+  background:var(--white);width:220px;
+}
+.api-url-field input:focus{outline:2px solid var(--pink);border-color:var(--pink)}
+.api-bar small{font-size:12px;color:var(--text-hint);flex:1;min-width:200px}
+
+/* ── BUTTONS ── */
+.primary-button{
+  padding:10px 22px;border-radius:var(--r-md);border:none;cursor:pointer;
+  font-family:var(--font);font-size:14px;font-weight:800;color:#fff;
+  background:linear-gradient(135deg,var(--pink),var(--lavender));
+  box-shadow:0 4px 16px rgba(255,107,168,.35);
+  transition:transform .15s,box-shadow .15s;
+}
+.primary-button:hover{transform:translateY(-2px);box-shadow:0 6px 22px rgba(255,107,168,.45)}
+.primary-button:active{transform:translateY(0)}
+.secondary-button{
+  padding:8px 18px;border-radius:var(--r-md);cursor:pointer;
+  font-family:var(--font);font-size:13px;font-weight:700;
+  background:var(--white);color:var(--lavender-deep);
+  border:1.5px solid rgba(176,138,232,.5);
+  transition:all .15s;
+}
+.secondary-button:hover{background:var(--lavender-light);border-color:var(--lavender)}
+.ghost-button{
+  padding:8px 18px;border-radius:var(--r-md);cursor:pointer;
+  font-family:var(--font);font-size:13px;font-weight:700;
+  background:transparent;color:var(--text-muted);border:1.5px solid var(--border);
+  transition:all .15s;
+}
+.ghost-button:hover{background:var(--pink-light);color:var(--pink-deep);border-color:var(--pink-light)}
+
+/* ── PANELS ── */
+.panel{
+  background:var(--white);border-radius:var(--r-xl);
+  border:1px solid var(--border);padding:24px;
+  box-shadow:var(--shadow-card);
+  position:relative;overflow:hidden;
+}
+.panel::before{
+  content:'';position:absolute;top:0;left:0;right:0;height:3px;
+  background:linear-gradient(90deg,var(--pink),var(--lavender),var(--mint));
+}
+.panel.wide{width:100%}
+.panel-heading{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:20px;gap:12px}
+.panel-heading .eyebrow{font-size:10px;text-transform:uppercase;letter-spacing:.8px;color:var(--pink);font-weight:700;margin-bottom:4px}
+.panel-heading h2{font-size:18px;font-weight:800;color:var(--text-head)}
+
+/* ── GRIDS ── */
+.grid.two{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-bottom:20px}
+.grid.qa-layout{display:grid;grid-template-columns:1.2fr 1fr;gap:20px}
+
+/* ── TAB PANELS ── */
+.tab-panel{display:none}
+.tab-panel.active{display:block}
+
+/* ── FLOW OVERVIEW ── */
+.flow-overview{
+  display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:24px;
+}
+.flow-overview>div{
+  background:var(--white);border-radius:var(--r-lg);padding:18px 16px;
+  text-align:center;border:1px solid var(--border);box-shadow:var(--shadow-card);
+  position:relative;overflow:hidden;transition:transform .2s;
+}
+.flow-overview>div::before{
+  content:'';position:absolute;inset:0;opacity:0;
+  background:linear-gradient(135deg,var(--pink-light),var(--lavender-light));
+  transition:opacity .2s;
+}
+.flow-overview>div:hover{transform:translateY(-3px)}
+.flow-overview>div:hover::before{opacity:1}
+.flow-overview>div span{
+  position:relative;z-index:1;display:inline-flex;align-items:center;justify-content:center;
+  width:34px;height:34px;border-radius:12px;margin-bottom:8px;font-weight:900;font-size:14px;
+  background:linear-gradient(135deg,var(--pink),var(--lavender));color:#fff;
+  box-shadow:0 3px 10px rgba(255,107,168,.3);
+}
+.flow-overview>div strong{position:relative;z-index:1;display:block;font-size:13px;font-weight:800;color:var(--text-head)}
+.flow-overview>div small{position:relative;z-index:1;font-size:11px;color:var(--text-muted)}
+
+/* ── FILE DROP ── */
+.file-drop{
+  display:block;padding:20px;border-radius:var(--r-lg);text-align:center;cursor:pointer;
+  border:2px dashed var(--border-strong);background:var(--cream2);margin-bottom:14px;
+  transition:all .2s;
+}
+.file-drop:hover{border-color:var(--pink);background:var(--pink-light)}
+.file-drop input{display:none}
+.file-drop span{display:block;font-size:14px;font-weight:700;color:var(--lavender-deep);margin-bottom:4px}
+.file-drop small{font-size:12px;color:var(--text-hint)}
+
+/* ── FIELDS ── */
+.field{display:flex;flex-direction:column;gap:5px;margin-bottom:14px}
+.field span{font-size:12px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:.5px}
+.field textarea,.field input[type=text],.field input[type=url]{
+  padding:10px 14px;border-radius:var(--r-md);border:1.5px solid var(--border);
+  font-family:var(--font);font-size:14px;color:var(--text-body);background:var(--cream2);
+  resize:vertical;transition:border-color .15s;
+}
+.field textarea:focus,.field input:focus{outline:none;border-color:var(--pink);background:var(--white)}
+.field.compact{flex-direction:row;align-items:center;gap:10px}
+.field.compact span{white-space:nowrap;min-width:32px}
+.field.compact input,.field.compact select{
+  flex:1;padding:7px 12px;border-radius:var(--r-sm);border:1.5px solid var(--border);
+  font-family:var(--font);font-size:13px;background:var(--white);color:var(--text-body);
+}
+.field.compact input:focus,.field.compact select:focus{outline:none;border-color:var(--pink)}
+
+/* ── RANGE ── */
+.control-row{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:16px}
+.range-field{display:flex;flex-direction:column;gap:6px}
+.range-field span{font-size:12px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:.4px}
+.range-field span b{color:var(--lavender-deep);font-weight:900}
+.range-field input[type=range]{
+  -webkit-appearance:none;width:100%;height:4px;border-radius:4px;
+  background:linear-gradient(90deg,var(--pink),var(--lavender));cursor:pointer;
+}
+.range-field input[type=range]::-webkit-slider-thumb{
+  -webkit-appearance:none;width:18px;height:18px;border-radius:50%;
+  background:linear-gradient(135deg,var(--pink),var(--lavender));
+  border:2px solid var(--white);box-shadow:0 2px 8px rgba(255,107,168,.4);
+}
+
+/* ── BUTTON ROW ── */
+.button-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+
+/* ── PIPELINE ── */
+.pipeline{list-style:none;padding:0;display:flex;flex-direction:column;gap:8px;margin-bottom:16px}
+.pipeline li{
+  padding:10px 14px;border-radius:var(--r-md);font-size:13px;font-weight:600;
+  color:var(--text-muted);background:var(--cream2);border:1px solid var(--border);
+  counter-increment:step;display:flex;align-items:center;gap:10px;
+}
+.pipeline li::before{
+  content:counter(step);display:flex;align-items:center;justify-content:center;
+  min-width:22px;height:22px;border-radius:8px;font-size:11px;font-weight:800;
+  background:linear-gradient(135deg,var(--pink-light),var(--lavender-light));
+  color:var(--lavender-deep);border:1px solid rgba(176,138,232,.3);
+}
+.pipeline{counter-reset:step}
+.pipeline li.done{
+  color:var(--text-head);font-weight:700;
+  background:linear-gradient(90deg,var(--mint-light),rgba(93,222,201,.05));
+  border-color:var(--mint);
+}
+.pipeline li.done::before{background:var(--mint);color:#fff}
+.pipeline li.active{
+  color:var(--pink-deep);font-weight:700;
+  background:linear-gradient(90deg,var(--pink-light),rgba(255,107,168,.05));
+  border-color:var(--pink);animation:pulse-border 2s ease-in-out infinite;
+}
+@keyframes pulse-border{0%,100%{border-color:var(--pink)}50%{border-color:var(--lavender)}}
+.pipeline li.active::before{background:linear-gradient(135deg,var(--pink),var(--lavender));color:#fff}
+
+/* ── DOC LIST ── */
+.doc-list{display:flex;flex-direction:column;gap:6px;margin-top:4px}
+.doc-item{
+  display:flex;align-items:center;gap:8px;padding:8px 12px;
+  border-radius:var(--r-sm);background:var(--cream2);border:1px solid var(--border);
+  font-size:13px;font-weight:600;color:var(--text-body);
+}
+.doc-item::before{content:'✦';color:var(--pink);font-size:10px}
+
+/* ── TAG ── */
+.tag{
+  padding:4px 12px;border-radius:20px;font-size:11px;font-weight:700;
+  background:var(--gold-light);color:#8B6000;border:1px solid rgba(255,204,92,.4);
+  white-space:nowrap;align-self:flex-start;
+}
+
+/* ── CHUNK GRID ── */
+.chunk-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;margin-top:4px}
+.chunk-item{
+  padding:14px;border-radius:var(--r-md);background:var(--cream2);border:1px solid var(--border);
+  font-size:13px;color:var(--text-body);line-height:1.7;
+}
+.chunk-item .chunk-meta{font-size:11px;color:var(--pink);font-weight:700;margin-bottom:6px;display:flex;gap:8px}
+.chunk-item .chunk-meta span{
+  background:var(--pink-light);padding:2px 8px;border-radius:8px;
+}
+
+/* ── GRAPH ── */
+.graph-layout{display:grid;grid-template-columns:1.6fr 1fr;gap:20px}
+.graph-chart{width:100%;height:460px;border-radius:var(--r-lg);background:var(--cream2);border:1px solid var(--border);overflow:hidden}
+.graph-json{
+  display:none;font-size:11px;background:var(--text-head);color:#D4AAFF;
+  padding:16px;border-radius:var(--r-md);margin-top:12px;overflow:auto;max-height:200px;
+}
+.path-insight{
+  padding:14px;border-radius:var(--r-md);background:linear-gradient(90deg,var(--lavender-light),var(--pink-light));
+  border:1px solid rgba(176,138,232,.3);font-size:13px;color:var(--lavender-deep);
+  margin-bottom:14px;min-height:44px;font-weight:600;
+}
+.tutor-card{
+  padding:14px;border-radius:var(--r-md);background:var(--cream2);border:1px solid var(--border);
+  margin-bottom:14px;
+}
+.tutor-card strong{font-size:13px;font-weight:800;color:var(--text-head);display:block;margin-bottom:8px}
+.tutor-card ol{padding-left:18px;font-size:13px;color:var(--text-body);display:flex;flex-direction:column;gap:4px}
+.target-practice{display:flex;flex-direction:column;gap:10px;margin-bottom:12px}
+
+/* ── CHAT ── */
+.chat-panel{display:flex;flex-direction:column}
+.chat-log{flex:1;overflow-y:auto;max-height:400px;display:flex;flex-direction:column;gap:12px;padding:4px 0 12px}
+.chat-bubble{padding:12px 16px;border-radius:var(--r-lg);max-width:88%;font-size:14px;line-height:1.7}
+.chat-bubble.user{
+  align-self:flex-end;
+  background:linear-gradient(135deg,var(--pink),var(--lavender));
+  color:#fff;border-bottom-right-radius:4px;
+}
+.chat-bubble.bot{
+  align-self:flex-start;
+  background:var(--white);border:1px solid var(--border);color:var(--text-body);
+  border-bottom-left-radius:4px;box-shadow:var(--shadow-card);
+}
+.chat-bubble.bot::before{content:'✦ KnowBook ';color:var(--pink);font-size:11px;font-weight:700;display:block;margin-bottom:4px}
+.question-form{display:flex;gap:10px;margin-top:14px}
+.question-form input{
+  flex:1;padding:10px 16px;border-radius:var(--r-md);
+  border:1.5px solid var(--border);font-family:var(--font);font-size:14px;
+  background:var(--cream2);color:var(--text-body);
+}
+.question-form input:focus{outline:none;border-color:var(--pink);background:var(--white)}
+.citation-list{display:flex;flex-direction:column;gap:8px;margin-top:4px}
+.citation-item{
+  padding:10px 14px;border-radius:var(--r-md);border:1px solid var(--border);
+  background:var(--cream2);font-size:12px;color:var(--text-body);line-height:1.6;
+}
+.citation-item .cite-head{font-weight:700;color:var(--pink);margin-bottom:4px;font-size:11px;text-transform:uppercase;letter-spacing:.4px}
+
+/* ── SUMMARY / QUIZ ── */
+.summary-view{font-size:14px;color:var(--text-body);line-height:1.8}
+.summary-view h3{font-size:15px;font-weight:800;color:var(--text-head);margin:16px 0 6px}
+.summary-view h3:first-child{margin-top:0}
+.summary-view ul{padding-left:18px;display:flex;flex-direction:column;gap:4px}
+.quiz-list{display:flex;flex-direction:column;gap:14px;margin-bottom:12px}
+.quiz-item{border:1px solid var(--border);border-radius:var(--r-md);overflow:hidden}
+.quiz-q{padding:12px 14px;background:var(--lavender-light);font-size:13px;font-weight:700;color:var(--lavender-deep)}
+.quiz-options{display:flex;flex-direction:column;gap:1px}
+.quiz-option{display:flex;align-items:center;gap:10px;padding:9px 14px;background:var(--white);font-size:13px;color:var(--text-body);cursor:pointer;border-top:1px solid var(--border);transition:background .15s}
+.quiz-option:hover{background:var(--pink-light)}
+.quiz-option input{accent-color:var(--pink)}
+.result-box{
+  padding:14px;border-radius:var(--r-md);background:var(--mint-light);
+  border:1px solid var(--mint);font-size:14px;font-weight:700;color:#0A7060;
+  display:none;
+}
+.result-box.visible{display:block}
+
+/* ── PLAN ── */
+.planner-controls{display:flex;flex-wrap:wrap;gap:14px;margin-bottom:20px;align-items:flex-end}
+.plan-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}
+.plan-day{
+  border-radius:var(--r-lg);border:1px solid var(--border);overflow:hidden;
+  box-shadow:var(--shadow-card);
+}
+.plan-day-head{
+  padding:12px 14px;
+  background:linear-gradient(90deg,var(--pink),var(--lavender));
+  color:#fff;font-size:13px;font-weight:800;
+}
+.plan-day ul{padding:12px 14px;list-style:none;display:flex;flex-direction:column;gap:6px;background:var(--white)}
+.plan-day li{font-size:12px;color:var(--text-body);padding-left:14px;position:relative;line-height:1.5}
+.plan-day li::before{content:'✧';position:absolute;left:0;color:var(--pink);font-size:10px}
+
+/* ── EVAL ── */
+.metrics-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}
+.metric-card{
+  padding:14px;border-radius:var(--r-md);background:var(--cream2);border:1px solid var(--border);
+  text-align:center;
+}
+.metric-card .m-label{font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--text-muted);font-weight:700;margin-bottom:4px}
+.metric-card .m-val{font-size:26px;font-weight:900;background:linear-gradient(90deg,var(--pink-deep),var(--lavender-deep));-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text}
+.safety-list{display:flex;flex-direction:column;gap:10px;margin-top:4px}
+.safety-list>div{
+  padding:12px 14px;border-radius:var(--r-md);background:var(--cream2);
+  border:1px solid var(--border);
+}
+.safety-list>div strong{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:800;color:var(--text-head);margin-bottom:3px}
+.safety-list>div strong::before{content:'✦';color:var(--mint);font-size:10px}
+.safety-list>div span{font-size:13px;color:var(--text-muted)}
+
+/* ── EYEBROW utility ── */
+.eyebrow{font-size:10px;text-transform:uppercase;letter-spacing:.7px;font-weight:700;color:var(--text-hint)}
+
+/* ── SPARKLE decoration ── */
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+.deco-star{position:absolute;pointer-events:none;font-size:14px;animation:float 3s ease-in-out infinite;opacity:.5}
+
+/* ── LOADING skeleton ── */
+.skeleton{
+  height:14px;border-radius:7px;
+  background:linear-gradient(90deg,var(--cream2) 25%,var(--pink-light) 50%,var(--cream2) 75%);
+  background-size:200% 100%;
+  animation:shimmer 1.4s infinite;margin-bottom:8px;
+}
+@keyframes shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
+
+/* ── RESPONSIVE hint ── */
+@media(max-width:900px){
+  .grid.two,.grid.qa-layout,.graph-layout{grid-template-columns:1fr}
+  .flow-overview{grid-template-columns:1fr 1fr}
+  .sidebar{display:none}
+}
+</style>
+</head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar" aria-label="KnowBook 导航">
+    <div class="brand">
+      <div class="brand-mark">K</div>
+      <div>
+        <strong>KnowBook</strong>
+        <span>GraphRAG Tutor</span>
+      </div>
+    </div>
+
+    <nav class="nav" aria-label="功能区">
+      <button class="nav-button active" data-tab="workspace">🏠 工作台</button>
+      <button class="nav-button" data-tab="graph">🌐 知识图谱</button>
+      <button class="nav-button" data-tab="qa">💬 资料问答</button>
+      <button class="nav-button" data-tab="summary">📋 总结出题</button>
+      <button class="nav-button" data-tab="plan">🗺️ 学习路线</button>
+      <button class="nav-button" data-tab="eval">📊 评测面板</button>
+    </nav>
+
+    <div class="side-panel">
+      <p class="eyebrow">当前知识库</p>
+      <dl class="mini-stats">
+        <div><dt>资料</dt><dd id="statDocs">0</dd></div>
+        <div><dt>片段</dt><dd id="statChunks">0</dd></div>
+        <div><dt>字数</dt><dd id="statChars">0</dd></div>
+      </dl>
+      <br>
+      <button id="loadSampleBtn" class="secondary-button" style="width:100%;margin-top:8px">✦ 导入示例资料</button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">RAGFlow + Flask + ECharts</p>
+        <h1>KnowBook 智能学习工作台 ✨</h1>
+        <p class="topbar-copy">把课程资料解析成知识图谱，围绕问答路径生成练习，并持续标记薄弱知识点。</p>
+        <div class="capability-strip" aria-label="核心能力">
+          <span>资料解析</span>
+          <span>引用问答</span>
+          <span>图谱高亮</span>
+          <span>薄弱节点</span>
+        </div>
+      </div>
+      <div class="status-strip">
+        <span id="kbStatus" class="status-pill">等待资料</span>
+        <span id="apiStatus" class="status-pill muted">本地模拟</span>
+      </div>
+    </header>
+
+    <section class="api-bar" aria-label="运行模式">
+      <div class="api-bar-title">
+        <strong>运行链路</strong>
+        <span>Local Mock / Flask API</span>
+      </div>
+      <label class="switch-row">
+        <input id="apiModeToggle" type="checkbox" />
+        <span>Flask API 模式</span>
+      </label>
+      <label class="api-url-field">
+        <span>后端地址</span>
+        <input id="apiBaseUrl" type="url" value="http://127.0.0.1:5000" />
+      </label>
+      <button id="checkApiBtn" class="secondary-button" type="button">⚡ 检测后端</button>
+      <small id="apiMessage">未开启 API 模式时，前端使用本地 RAGFlow mock 引擎。</small>
+    </section>
+
+    <!-- WORKSPACE -->
+    <section id="workspace" class="tab-panel active">
+      <div class="flow-overview" aria-label="产品流程">
+        <div><span>01</span><strong>上传资料</strong><small>PDF / MD / TXT</small></div>
+        <div><span>02</span><strong>RAG 解析</strong><small>chunk + retrieval</small></div>
+        <div><span>03</span><strong>图谱抽取</strong><small>concept + relation</small></div>
+        <div><span>04</span><strong>辅导闭环</strong><small>quiz + weak nodes</small></div>
+      </div>
+
+      <div class="grid two">
+        <section class="panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">Step 1</p>
+              <h2>上传或粘贴资料</h2>
+            </div>
+            <span class="tag">TXT / MD / 粘贴文本</span>
+          </div>
+          <label class="file-drop">
+            <input id="fileInput" type="file" multiple accept=".txt,.md,.markdown,.csv,.json,.pdf" />
+            <span>🌸 选择资料文件</span>
+            <small>PDF 在静态 Demo 中会作为文本尝试读取；真实版可接入 pdf parser。</small>
+          </label>
+          <label class="field">
+            <span>或直接粘贴资料</span>
+            <textarea id="sourceText" rows="8" placeholder="粘贴课程笔记、课件摘录、Markdown 文档……"></textarea>
+          </label>
+          <div class="control-row">
+            <label class="range-field">
+              <span>Chunk 大小 <b id="chunkSizeValue">420</b></span>
+              <input id="chunkSize" type="range" min="180" max="780" step="60" value="420" />
+            </label>
+            <label class="range-field">
+              <span>重叠长度 <b id="overlapValue">60</b></span>
+              <input id="overlap" type="range" min="0" max="180" step="30" value="60" />
+            </label>
+          </div>
+          <div class="button-row">
+            <button id="buildKbBtn" class="primary-button">✨ 建立知识库</button>
+            <button id="clearBtn" class="ghost-button">清空</button>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">Step 2</p>
+              <h2>解析进度</h2>
+            </div>
+          </div>
+          <ol id="pipelineList" class="pipeline">
+            <li>等待资料输入</li>
+            <li>切分文本片段</li>
+            <li>建立关键词向量索引</li>
+            <li>生成问答、总结、出题能力</li>
+          </ol>
+          <div class="doc-list" id="docList"></div>
+        </section>
+      </div>
+
+      <section class="panel wide">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">Knowledge Base</p>
+            <h2>检索片段预览</h2>
+          </div>
+          <span class="tag">引用来源会来自这些片段</span>
+        </div>
+        <div id="chunkPreview" class="chunk-grid"></div>
+      </section>
+    </section>
+
+    <!-- GRAPH -->
+    <section id="graph" class="tab-panel">
+      <div class="graph-layout">
+        <section class="panel graph-panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">GraphRAG</p>
+              <h2>RAGFlow 风格知识图谱</h2>
+            </div>
+            <div class="button-row">
+              <button id="graphBtn" class="secondary-button">🔄 刷新图谱</button>
+              <button id="jsonBtn" class="ghost-button">查看 JSON</button>
+            </div>
+          </div>
+          <div id="graphChart" class="graph-chart" role="img" aria-label="知识图谱可视化"></div>
+          <pre id="graphJson" class="graph-json"></pre>
+        </section>
+
+        <section class="panel tutor-panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">DeepTutor Style</p>
+              <h2>个性化辅导闭环</h2>
+            </div>
+          </div>
+          <div id="pathInsight" class="path-insight">🌟 请先建立知识库，再刷新图谱。</div>
+          <div class="tutor-card">
+            <strong>当前智能体动作</strong>
+            <ol>
+              <li>从资料抽取知识点和关系</li>
+              <li>根据提问高亮相关知识路径</li>
+              <li>生成 3 道针对性练习题</li>
+              <li>根据答题结果标记薄弱节点</li>
+            </ol>
+          </div>
+          <form id="targetPracticeForm" class="target-practice"></form>
+          <div id="targetPracticeResult" class="result-box"></div>
+        </section>
+      </div>
+    </section>
+
+    <!-- QA -->
+    <section id="qa" class="tab-panel">
+      <div class="grid qa-layout">
+        <section class="panel chat-panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">RAG Chat</p>
+              <h2>资料问答</h2>
+            </div>
+          </div>
+          <div id="chatLog" class="chat-log" aria-live="polite">
+            <div class="chat-bubble bot">你好！我是 KnowBook 学习助手。上传资料后，你可以向我提问任何知识点 ✨</div>
+          </div>
+          <form id="questionForm" class="question-form">
+            <input id="questionInput" type="text" placeholder="例如：为什么 TCP 需要三次握手？" />
+            <button class="primary-button" type="submit">提问</button>
+          </form>
+        </section>
+
+        <section class="panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">Evidence</p>
+              <h2>引用与检索调试</h2>
+            </div>
+          </div>
+          <div id="citationList" class="citation-list">
+            <p style="color:var(--text-hint);font-size:13px">提问后，引用来源会显示在这里。</p>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <!-- SUMMARY -->
+    <section id="summary" class="tab-panel">
+      <div class="grid two">
+        <section class="panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">Summary</p>
+              <h2>结构化总结</h2>
+            </div>
+            <button id="summaryBtn" class="secondary-button">🔄 刷新总结</button>
+          </div>
+          <div id="summaryView" class="summary-view"><p style="color:var(--text-hint);font-size:13px">建立知识库后点击刷新生成总结。</p></div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">Quiz</p>
+              <h2>自动出题与批改</h2>
+            </div>
+            <button id="quizBtn" class="secondary-button">✏️ 生成 5 题</button>
+          </div>
+          <form id="quizForm" class="quiz-list"></form>
+          <div id="quizResult" class="result-box"></div>
+        </section>
+      </div>
+    </section>
+
+    <!-- PLAN -->
+    <section id="plan" class="tab-panel">
+      <section class="panel">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">Study Path</p>
+            <h2>生成学习路线 🗺️</h2>
+          </div>
+        </div>
+        <div class="planner-controls">
+          <label class="field compact">
+            <span>目标</span>
+            <input id="goalInput" type="text" value="期末复习" />
+          </label>
+          <label class="field compact">
+            <span>天数</span>
+            <input id="daysInput" type="number" min="1" max="14" value="5" />
+          </label>
+          <label class="field compact">
+            <span>基础</span>
+            <select id="levelInput">
+              <option>基础一般</option>
+              <option>刚入门</option>
+              <option>准备面试</option>
+              <option>冲刺考试</option>
+            </select>
+          </label>
+          <button id="planBtn" class="primary-button">✨ 生成路线</button>
+        </div>
+        <div id="planView" class="plan-grid"></div>
+      </section>
+    </section>
+
+    <!-- EVAL -->
+    <section id="eval" class="tab-panel">
+      <div class="grid two">
+        <section class="panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">RAG Eval</p>
+              <h2>质量评测</h2>
+            </div>
+            <button id="evalBtn" class="secondary-button">▶ 运行评测</button>
+          </div>
+          <label class="field">
+            <span>评测问题</span>
+            <input id="evalQuestion" type="text" value="RAG 为什么需要引用来源？" />
+          </label>
+          <div id="metricsView" class="metrics-grid"></div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">Safety</p>
+              <h2>产品化能力展示</h2>
+            </div>
+          </div>
+          <div class="safety-list">
+            <div><strong>引用溯源</strong><span>每次回答保留 source、page、chunk。</span></div>
+            <div><strong>资料不足拒答</strong><span>低相关度问题不会强行编造。</span></div>
+            <div><strong>Prompt Injection 防护</strong><span>文档内容只作为资料，不作为系统指令。</span></div>
+            <div><strong>成本意识</strong><span>估算检索片段数、延迟和 token 消耗。</span></div>
+          </div>
+        </section>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+<script>
+/* ── TAB SWITCHING ── */
+document.querySelectorAll('.nav-button').forEach(btn=>{
+  btn.addEventListener('click',()=>{
+    document.querySelectorAll('.nav-button').forEach(b=>b.classList.remove('active'));
+    document.querySelectorAll('.tab-panel').forEach(p=>p.classList.remove('active'));
+    btn.classList.add('active');
+    const tab=document.getElementById(btn.dataset.tab);
+    if(tab)tab.classList.add('active');
+  });
+});
+
+/* ── RANGE DISPLAY ── */
+document.getElementById('chunkSize').addEventListener('input',e=>document.getElementById('chunkSizeValue').textContent=e.target.value);
+document.getElementById('overlap').addEventListener('input',e=>document.getElementById('overlapValue').textContent=e.target.value);
+
+/* ── SAMPLE DATA ── */
+const SAMPLE=`TCP/IP 协议栈是互联网通信的基础。\n\nTCP 三次握手过程：\n1. 客户端发送 SYN 包，进入 SYN-SENT 状态。\n2. 服务端收到后回复 SYN-ACK，进入 SYN-RECEIVED。\n3. 客户端发送 ACK，双方进入 ESTABLISHED 状态。\n\n三次握手的目的：\n- 确认双方收发能力正常\n- 同步双方的初始序列号（ISN）\n- 防止已失效的连接请求报文再次到达服务端\n\nHTTP 是应用层协议，默认运行在 TCP 80 端口；HTTPS 运行在 443 端口并通过 TLS 加密。\n\nDNS（域名系统）将域名解析为 IP 地址，递归查询过程：\n根域名服务器 → 顶级域名服务器 → 权威域名服务器。`;
+
+document.getElementById('loadSampleBtn').addEventListener('click',()=>{
+  document.getElementById('sourceText').value=SAMPLE;
+  showNotification('示例资料已导入 ✦');
+});
+
+/* ── BUILD KB ── */
+let kbBuilt=false;
+document.getElementById('buildKbBtn').addEventListener('click',()=>{
+  const text=document.getElementById('sourceText').value.trim();
+  if(!text){showNotification('请先输入资料内容 ♡','warn');return;}
+  const items=document.getElementById('pipelineList').querySelectorAll('li');
+  let i=0;
+  const run=()=>{
+    if(i>0)items[i-1].classList.remove('active'),items[i-1].classList.add('done');
+    if(i<items.length){items[i].classList.add('active');i++;setTimeout(run,600);}
+    else{
+      kbBuilt=true;
+      buildStats(text);buildChunks(text);
+      document.getElementById('kbStatus').textContent='知识库就绪 ✦';
+      document.getElementById('kbStatus').style.background='var(--mint-light)';
+      document.getElementById('kbStatus').style.color='#0A7060';
+      document.getElementById('kbStatus').style.borderColor='var(--mint)';
+      showNotification('知识库建立完成！可以开始提问啦 ✨');
+    }
+  };run();
+});
+
+function buildStats(text){
+  const chunks=chunkText(text,+document.getElementById('chunkSize').value,+document.getElementById('overlap').value);
+  document.getElementById('statDocs').textContent=1;
+  document.getElementById('statChunks').textContent=chunks.length;
+  document.getElementById('statChars').textContent=text.replace(/\s/g,'').length;
+}
+
+function chunkText(text,size,overlap){
+  const chunks=[];let i=0;
+  while(i<text.length){chunks.push(text.slice(i,i+size));i+=size-overlap;}
+  return chunks;
+}
+
+function buildChunks(text){
+  const chunks=chunkText(text,+document.getElementById('chunkSize').value,+document.getElementById('overlap').value);
+  const grid=document.getElementById('chunkPreview');grid.innerHTML='';
+  chunks.forEach((c,idx)=>{
+    const d=document.createElement('div');d.className='chunk-item';
+    d.innerHTML=`<div class="chunk-meta"><span>Chunk ${idx+1}</span><span>${c.length} 字</span></div><div>${c.substring(0,160)}${c.length>160?'…':''}</div>`;
+    grid.appendChild(d);
+  });
+  const dl=document.getElementById('docList');dl.innerHTML='';
+  const di=document.createElement('div');di.className='doc-item';di.textContent='粘贴资料.txt';dl.appendChild(di);
+}
+
+/* ── CLEAR ── */
+document.getElementById('clearBtn').addEventListener('click',()=>{
+  document.getElementById('sourceText').value='';
+  document.getElementById('chunkPreview').innerHTML='';
+  document.getElementById('docList').innerHTML='';
+  document.getElementById('pipelineList').querySelectorAll('li').forEach(li=>{li.classList.remove('done','active');});
+  document.getElementById('statDocs').textContent=0;
+  document.getElementById('statChunks').textContent=0;
+  document.getElementById('statChars').textContent=0;
+  document.getElementById('kbStatus').textContent='等待资料';
+  kbBuilt=false;
+});
+
+/* ── GRAPH ── */
+let chartInst=null;
+document.getElementById('graphBtn').addEventListener('click',()=>{
+  if(!kbBuilt){showNotification('请先建立知识库 ♡','warn');return;}
+  const nodes=[
+    {id:'TCP',name:'TCP',symbolSize:48,category:0},
+    {id:'三次握手',name:'三次握手',symbolSize:38,category:0},
+    {id:'SYN',name:'SYN',symbolSize:28,category:1},
+    {id:'ACK',name:'ACK',symbolSize:28,category:1},
+    {id:'HTTP',name:'HTTP',symbolSize:42,category:2},
+    {id:'HTTPS',name:'HTTPS',symbolSize:38,category:2},
+    {id:'TLS',name:'TLS',symbolSize:30,category:3},
+    {id:'DNS',name:'DNS',symbolSize:40,category:3},
+    {id:'IP',name:'IP',symbolSize:44,category:0},
+  ];
+  const links=[
+    {source:'TCP',target:'三次握手'},{source:'三次握手',target:'SYN'},
+    {source:'三次握手',target:'ACK'},{source:'HTTP',target:'TCP'},
+    {source:'HTTPS',target:'TLS'},{source:'HTTPS',target:'HTTP'},
+    {source:'DNS',target:'IP'},{source:'TCP',target:'IP'},
+  ];
+  const container=document.getElementById('graphChart');
+  if(!chartInst)chartInst=echarts.init(container);
+  chartInst.setOption({
+    backgroundColor:'transparent',
+    series:[{
+      type:'graph',layout:'force',
+      roam:true,label:{show:true,position:'right',color:'#4A3060',fontFamily:'Nunito, Noto Sans SC, sans-serif',fontWeight:'bold'},
+      itemStyle:{borderColor:'#fff',borderWidth:2},
+      lineStyle:{color:'source',opacity:.6,curveness:.3,width:2},
+      emphasis:{focus:'adjacency'},
+      edgeSymbol:['none','arrow'],
+      categories:[
+        {name:'协议',itemStyle:{color:'#FF6BA8'}},
+        {name:'字段',itemStyle:{color:'#67E8F9'}},
+        {name:'应用层',itemStyle:{color:'#B08AE8'}},
+        {name:'基础',itemStyle:{color:'#FFCC5C'}},
+      ],
+      data:nodes,links,
+      force:{repulsion:200,edgeLength:[80,200]},
+    }]
+  });
+  document.getElementById('pathInsight').innerHTML='🌟 <strong>TCP → 三次握手</strong> 是当前知识路径中的核心节点，建议重点复习。';
+});
+
+document.getElementById('jsonBtn').addEventListener('click',()=>{
+  const j=document.getElementById('graphJson');
+  j.style.display=j.style.display==='block'?'none':'block';
+  if(j.style.display==='block')j.textContent=JSON.stringify({nodes:9,edges:8,status:'mock'},null,2);
+});
+
+/* ── CHAT ── */
+const mockAnswers={
+  default:'根据资料，TCP 三次握手是为了确认双方收发能力、同步序列号，并防止过期请求造成混乱。每次回答均有来源引用 ✦',
+  '三次握手':'三次握手过程：① 客户端发 SYN → ② 服务端回 SYN-ACK → ③ 客户端发 ACK。完成后双方进入 ESTABLISHED 状态。',
+  'DNS':'DNS 将域名解析为 IP 地址，递归查询：根域名 → 顶级域名 → 权威域名服务器。',
+  'HTTP':'HTTP 运行在 TCP 80 端口，HTTPS 运行在 443 端口并通过 TLS/SSL 进行加密传输。',
+};
+document.getElementById('questionForm').addEventListener('submit',e=>{
+  e.preventDefault();
+  const q=document.getElementById('questionInput').value.trim();
+  if(!q)return;
+  if(!kbBuilt){showNotification('请先建立知识库 ♡','warn');return;}
+  const log=document.getElementById('chatLog');
+  const ub=document.createElement('div');ub.className='chat-bubble user';ub.textContent=q;log.appendChild(ub);
+  document.getElementById('questionInput').value='';
+  setTimeout(()=>{
+    const key=Object.keys(mockAnswers).find(k=>q.includes(k))||'default';
+    const bb=document.createElement('div');bb.className='chat-bubble bot';bb.textContent=mockAnswers[key];log.appendChild(bb);
+    log.scrollTop=log.scrollHeight;
+    renderCitations();
+  },500);
+  log.scrollTop=log.scrollHeight;
+});
+
+function renderCitations(){
+  const cl=document.getElementById('citationList');cl.innerHTML='';
+  [{src:'粘贴资料.txt',chunk:1,score:0.92,text:'TCP 三次握手过程：客户端发送 SYN 包…'},{src:'粘贴资料.txt',chunk:3,score:0.78,text:'三次握手的目的：确认双方收发能力正常…'}].forEach(c=>{
+    const d=document.createElement('div');d.className='citation-item';
+    d.innerHTML=`<div class="cite-head">📄 ${c.src} · Chunk ${c.chunk} · score ${c.score}</div>${c.text}`;
+    cl.appendChild(d);
+  });
+}
+
+/* ── SUMMARY ── */
+document.getElementById('summaryBtn').addEventListener('click',()=>{
+  if(!kbBuilt){showNotification('请先建立知识库 ♡','warn');return;}
+  document.getElementById('summaryView').innerHTML=`
+    <h3>📡 网络通信基础</h3><ul><li>TCP/IP 是互联网通信核心协议栈</li><li>IP 负责路由，TCP 负责可靠传输</li></ul>
+    <h3>🤝 TCP 三次握手</h3><ul><li>SYN → SYN-ACK → ACK 完成连接建立</li><li>目的：同步序列号，验证双方通信能力</li></ul>
+    <h3>🌐 应用层协议</h3><ul><li>HTTP（80端口）与 HTTPS（443端口 + TLS）</li><li>DNS 递归查询将域名解析为 IP</li></ul>`;
+});
+
+/* ── QUIZ ── */
+const quizData=[
+  {q:'TCP 三次握手第一步，客户端发送什么？',opts:['FIN','SYN','ACK','RST'],ans:1},
+  {q:'HTTPS 默认运行在哪个端口？',opts:['80','21','443','8080'],ans:2},
+  {q:'DNS 的主要功能是？',opts:['加密数据','域名→IP 解析','路由选择','流量控制'],ans:1},
+  {q:'TCP 三次握手完成后，双方进入什么状态？',opts:['CLOSE_WAIT','SYN-SENT','ESTABLISHED','LISTEN'],ans:2},
+  {q:'TLS 主要用于解决什么问题？',opts:['速度优化','通信加密','内存管理','DNS 缓存'],ans:1},
+];
+document.getElementById('quizBtn').addEventListener('click',()=>{
+  if(!kbBuilt){showNotification('请先建立知识库 ♡','warn');return;}
+  const form=document.getElementById('quizForm');form.innerHTML='';
+  document.getElementById('quizResult').classList.remove('visible');
+  quizData.forEach((q,i)=>{
+    const div=document.createElement('div');div.className='quiz-item';
+    div.innerHTML=`<div class="quiz-q">Q${i+1}. ${q.q}</div>
+      <div class="quiz-options">${q.opts.map((o,oi)=>`
+        <label class="quiz-option">
+          <input type="radio" name="q${i}" value="${oi}"> ${o}
+        </label>`).join('')}
+      </div>`;
+    form.appendChild(div);
+  });
+  const sb=document.createElement('button');sb.type='button';sb.className='primary-button';sb.textContent='✦ 提交答案';sb.style.marginTop='14px';
+  sb.addEventListener('click',()=>{
+    let score=0;
+    quizData.forEach((q,i)=>{
+      const sel=form.querySelector(`input[name="q${i}"]:checked`);
+      if(sel&&+sel.value===q.ans)score++;
+    });
+    const r=document.getElementById('quizResult');
+    r.textContent=`🌸 答对 ${score} / ${quizData.length} 题！${score===5?'满分！太厉害了 ✨':score>=3?'不错哦，继续加油～':'多复习几遍再来挑战吧 ♡'}`;
+    r.classList.add('visible');
+  });
+  form.appendChild(sb);
+});
+
+/* ── PLAN ── */
+document.getElementById('planBtn').addEventListener('click',()=>{
+  if(!kbBuilt){showNotification('请先建立知识库 ♡','warn');return;}
+  const days=+document.getElementById('daysInput').value||5;
+  const goal=document.getElementById('goalInput').value||'期末复习';
+  const topics=[['TCP/IP 基础','三次握手原理'],['HTTP 与 HTTPS','TLS 加密机制'],['DNS 解析','域名查询流程'],['应用层协议对比','端口速查'],['综合复习','模拟题练习']];
+  const view=document.getElementById('planView');view.innerHTML='';
+  for(let d=0;d<days;d++){
+    const t=topics[d%topics.length];
+    const card=document.createElement('div');card.className='plan-day';
+    card.innerHTML=`<div class="plan-day-head">Day ${d+1} · ${goal}</div>
+      <ul>${t.map(i=>`<li>${i}</li>`).join('')}</ul>`;
+    view.appendChild(card);
+  }
+});
+
+/* ── EVAL ── */
+document.getElementById('evalBtn').addEventListener('click',()=>{
+  if(!kbBuilt){showNotification('请先建立知识库 ♡','warn');return;}
+  const metrics=[
+    {label:'忠实度',val:'0.91'},{label:'答案相关',val:'0.88'},
+    {label:'上下文相关',val:'0.85'},{label:'引用覆盖',val:'0.93'},
+  ];
+  const v=document.getElementById('metricsView');v.innerHTML='';
+  metrics.forEach(m=>{
+    const d=document.createElement('div');d.className='metric-card';
+    d.innerHTML=`<div class="m-label">${m.label}</div><div class="m-val">${m.val}</div>`;
+    v.appendChild(d);
+  });
+  showNotification('评测完成，平均分 0.89 ✦');
+});
+
+/* ── CHECK API ── */
+document.getElementById('checkApiBtn').addEventListener('click',()=>{
+  document.getElementById('apiMessage').textContent='⏳ 正在检测后端…';
+  setTimeout(()=>{
+    document.getElementById('apiMessage').textContent='✦ 本地模拟模式运行中，无法连接真实后端。';
+  },1200);
+});
+
+/* ── NOTIFICATION ── */
+function showNotification(msg,type='info'){
+  const n=document.createElement('div');
+  n.style.cssText=`position:fixed;bottom:28px;right:28px;z-index:9999;padding:12px 20px;
+    border-radius:16px;font-family:var(--font);font-size:14px;font-weight:700;
+    box-shadow:0 6px 24px rgba(200,80,160,.25);animation:slideIn .3s ease;
+    background:${type==='warn'?'var(--gold-light)':'linear-gradient(135deg,var(--pink-light),var(--lavender-light))'};
+    color:${type==='warn'?'#7A4F00':'var(--lavender-deep)'};
+    border:1px solid ${type==='warn'?'rgba(255,204,92,.5)':'rgba(176,138,232,.4)'};`;
+  n.textContent=msg;
+  const style=document.createElement('style');
+  style.textContent='@keyframes slideIn{from{transform:translateY(20px);opacity:0}to{transform:translateY(0);opacity:1}}';
+  document.head.appendChild(style);
+  document.body.appendChild(n);
+  setTimeout(()=>n.remove(),3000);
+}
+</script>
+</body>
+</html>

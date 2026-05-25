@@ -1,0 +1,47 @@
+export function createApiClient({ baseUrl = "http://127.0.0.1:5000", fetchImpl = fetch } = {}) {
+  const root = String(baseUrl).replace(/\/+$/, "");
+
+  async function request(path, options = {}) {
+    const response = await fetchImpl(`${root}${path}`, {
+      headers: {
+        "Content-Type": "application/json",
+        ...(options.headers ?? {})
+      },
+      ...options
+    });
+
+    if (!response.ok) {
+      const message = await response.text();
+      throw new Error(`Flask API 请求失败 ${response.status}: ${message}`);
+    }
+
+    return response.json();
+  }
+
+  return {
+    health() {
+      return request("/api/health");
+    },
+    ingest(documents) {
+      return request("/api/ingest", {
+        method: "POST",
+        body: JSON.stringify({ documents })
+      });
+    },
+    graph() {
+      return request("/api/graph");
+    },
+    ask(question) {
+      return request("/api/ask", {
+        method: "POST",
+        body: JSON.stringify({ question })
+      });
+    },
+    gradePractice(exercises, answers) {
+      return request("/api/practice/grade", {
+        method: "POST",
+        body: JSON.stringify({ exercises, answers })
+      });
+    }
+  };
+}
