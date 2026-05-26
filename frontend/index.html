@@ -4,6 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>KnowBook Demo - CoursePilot AI</title>
+<link rel="icon" href="data:,">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
@@ -140,21 +141,25 @@ body::after{
 .api-bar{
   display:flex;flex-wrap:wrap;align-items:center;gap:14px;
   padding:14px 18px;border-radius:var(--r-lg);margin-bottom:28px;
-  background:linear-gradient(90deg,var(--lavender-light),#FFF0F8);
-  border:1px solid rgba(176,138,232,.25);
+  background:linear-gradient(135deg,#092E20,#0C4B33 56%,#12734A);
+  border:1px solid rgba(68,183,139,.45);
+  box-shadow:0 12px 34px rgba(9,46,32,.16);
 }
-.api-bar-title strong{font-size:14px;color:var(--text-head);display:block;font-weight:800}
-.api-bar-title span{font-size:11px;color:var(--text-muted)}
-.switch-row{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:var(--text-body);cursor:pointer}
-.switch-row input[type=checkbox]{accent-color:var(--pink);width:16px;height:16px;cursor:pointer}
-.api-url-field{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text-muted)}
+.api-bar-title strong{font-size:14px;color:#F5FFF9;display:block;font-weight:900}
+.api-bar-title span{font-size:11px;color:#A8DEC7}
+.switch-row{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:800;color:#F5FFF9;cursor:pointer}
+.switch-row input[type=checkbox]{accent-color:#44B78B;width:16px;height:16px;cursor:pointer}
+.api-url-field{display:flex;align-items:center;gap:8px;font-size:13px;color:#CFEFDD}
 .api-url-field input{
-  padding:6px 12px;border-radius:var(--r-sm);border:1px solid var(--border-strong);
-  font-family:var(--font);font-size:12px;color:var(--text-body);
-  background:var(--white);width:220px;
+  padding:6px 12px;border-radius:var(--r-sm);border:1px solid rgba(168,222,199,.55);
+  font-family:var(--font);font-size:12px;color:#F5FFF9;
+  background:rgba(255,255,255,.08);width:220px;
 }
-.api-url-field input:focus{outline:2px solid var(--pink);border-color:var(--pink)}
-.api-bar small{font-size:12px;color:var(--text-hint);flex:1;min-width:200px}
+.api-url-field input:focus{outline:2px solid rgba(68,183,139,.5);border-color:#44B78B}
+.api-bar .secondary-button{background:#F5FFF9;color:#0C4B33;border-color:#44B78B;box-shadow:0 5px 16px rgba(0,0,0,.12)}
+.api-bar small{font-size:12px;color:#BFEBD2;flex:1;min-width:200px}
+.api-bar small.api-ok{color:#F5FFF9;font-weight:900}
+.api-bar small.api-error{color:#FFD6D6;font-weight:900}
 
 /* ── BUTTONS ── */
 .primary-button{
@@ -492,7 +497,7 @@ body::after{
   <main class="main">
     <header class="topbar">
       <div>
-        <p class="eyebrow">RAGFlow + Flask + ECharts</p>
+        <p class="eyebrow">RAGFlow + Django + ECharts</p>
         <h1>KnowBook 智能学习工作台 ✨</h1>
         <p class="topbar-copy">把课程资料解析成知识图谱，围绕问答路径生成练习，并持续标记薄弱知识点。</p>
         <div class="capability-strip" aria-label="核心能力">
@@ -511,18 +516,18 @@ body::after{
     <section class="api-bar" aria-label="运行模式">
       <div class="api-bar-title">
         <strong>运行链路</strong>
-        <span>Local Mock / Flask API</span>
+        <span>Local Mock / Django REST API</span>
       </div>
       <label class="switch-row">
         <input id="apiModeToggle" type="checkbox" />
-        <span>Flask API 模式</span>
+        <span>Django API 模式</span>
       </label>
       <label class="api-url-field">
         <span>后端地址</span>
         <input id="apiBaseUrl" type="url" value="http://127.0.0.1:5000" />
       </label>
-      <button id="checkApiBtn" class="secondary-button" type="button">⚡ 检测后端</button>
-      <small id="apiMessage">未开启 API 模式时，前端使用本地 RAGFlow mock 引擎。</small>
+      <button id="checkApiBtn" class="secondary-button" type="button">⚡ 检测 Django</button>
+      <small id="apiMessage">未开启 Django API 模式时，前端使用本地 RAGFlow mock 引擎。</small>
     </section>
 
     <!-- WORKSPACE -->
