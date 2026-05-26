@@ -1022,12 +1022,56 @@ document.getElementById('evalBtn').addEventListener('click',()=>{
 });
 
 /* ── CHECK API ── */
-document.getElementById('checkApiBtn').addEventListener('click',()=>{
-  document.getElementById('apiMessage').textContent='⏳ 正在检测后端…';
-  setTimeout(()=>{
-    document.getElementById('apiMessage').textContent='✦ 本地模拟模式运行中，无法连接真实后端。';
-  },1200);
+const apiModeToggle=document.getElementById('apiModeToggle');
+const apiMessage=document.getElementById('apiMessage');
+const apiStatus=document.getElementById('apiStatus');
+
+function setApiState(message,type='muted'){
+  apiMessage.textContent=message;
+  apiMessage.className=type==='ok'?'api-ok':type==='error'?'api-error':'';
+}
+
+function setApiBadge(enabled){
+  apiStatus.textContent=enabled?'Django API':'本地模拟';
+  apiStatus.classList.toggle('muted',!enabled);
+}
+
+async function checkDjangoApi(){
+  const baseUrl=document.getElementById('apiBaseUrl').value.trim()||'http://127.0.0.1:5000';
+  if(!apiModeToggle.checked){
+    setApiBadge(false);
+    setApiState('请先开启 Django API 模式，再检测真实后端。','muted');
+    return;
+  }
+
+  setApiBadge(true);
+  setApiState('⏳ 正在检测 Django 后端…','muted');
+
+  try{
+    const response=await fetch(`${baseUrl.replace(/\/+$/,'')}/api/health`,{
+      headers:{'Accept':'application/json'}
+    });
+    if(!response.ok){
+      throw new Error(`HTTP ${response.status}`);
+    }
+    const health=await response.json();
+    setApiState(`Django 后端可用：${health.engine||'API online'}`,'ok');
+  }catch(error){
+    setApiBadge(false);
+    setApiState(`Django 后端连接失败：${error.message}`,'error');
+  }
+}
+
+apiModeToggle.addEventListener('change',()=>{
+  if(apiModeToggle.checked){
+    checkDjangoApi();
+  }else{
+    setApiBadge(false);
+    setApiState('已切回本地模拟模式。','muted');
+  }
 });
+
+document.getElementById('checkApiBtn').addEventListener('click',checkDjangoApi);
 
 /* ── NOTIFICATION ── */
 function showNotification(msg,type='info'){
