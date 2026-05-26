@@ -150,3 +150,11 @@ test("index html keeps quoted attributes balanced", () => {
 
   assert.deepEqual(unbalanced, []);
 });
+
+test("index html checks the live Django health endpoint", () => {
+  const html = readFileSync(join(process.cwd(), "frontend", "index.html"), "utf8");
+
+  assert.match(html, /fetch\(`\$\{baseUrl\.replace\(/);
+  assert.match(html, /\/api\/health/);
+  assert.doesNotMatch(html, /本地模拟模式运行中，无法连接真实后端/);
+});
