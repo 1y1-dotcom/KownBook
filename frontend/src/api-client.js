@@ -1,4 +1,4 @@
-export function createApiClient({ baseUrl = "http://127.0.0.1:5000", fetchImpl = fetch } = {}) {
+﻿export function createApiClient({ baseUrl = "http://127.0.0.1:5000", fetchImpl = fetch } = {}) {
   const root = String(baseUrl).replace(/\/+$/, "");
 
   async function request(path, options = {}) {
@@ -12,7 +12,7 @@ export function createApiClient({ baseUrl = "http://127.0.0.1:5000", fetchImpl =
 
     if (!response.ok) {
       const message = await response.text();
-      throw new Error(`Flask API 请求失败 ${response.status}: ${message}`);
+      throw new Error(`Django API 请求失败 ${response.status}: ${message}`);
     }
 
     return response.json();
@@ -45,3 +45,4 @@ export function createApiClient({ baseUrl = "http://127.0.0.1:5000", fetchImpl =
     }
   };
 }
+

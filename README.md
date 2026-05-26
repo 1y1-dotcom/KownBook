@@ -1,4 +1,4 @@
-# KnowBook Demo
+﻿# KnowBook Demo
 
 一个可直接运行的 CoursePilot AI 网页 Demo，用静态前端模拟 RAG 学习产品闭环。
 
@@ -32,23 +32,23 @@ KnowBook/
 │  ├─ index.html
 │  ├─ styles.css
 │  └─ src/
-├─ backend/           # Flask + RAGFlow-style mock API
+├─ backend/           # Django + RAGFlow-style mock API
 ├─ tests/             # Node 自动化测试
 ├─ package.json       # 前端服务、测试、API 启动脚本
 └─ README.md
 ```
 
-## 可选 Flask / RAGFlow 风格 API
+## 可选 Django / RAGFlow 风格 API
 
-前端默认用浏览器本地逻辑模拟 RAG。若要展示后端架构，可以启动 Flask mock API：
+前端默认用浏览器本地逻辑模拟 RAG。若要展示后端架构，可以启动 Django mock API：
 
 ```bash
 cd backend
 pip install -r requirements.txt
-python app.py
+python manage.py runserver 127.0.0.1:5000
 ```
 
-再打开前端页面，勾选顶部的 `Flask API 模式`，点击 `检测后端`。开启后：
+再打开前端页面，勾选顶部的 `Django API 模式`，点击 `检测后端`。开启后：
 
 - 建立知识库会请求 `POST /api/ingest`
 - 资料问答会请求 `POST /api/ask`
@@ -69,4 +69,6 @@ API:
 
 ```bash
 npm test
+python -m unittest discover -s backend/tests
 ```
+

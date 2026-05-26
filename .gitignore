@@ -1,6 +1,8 @@
-backend/__pycache__/
+__pycache__/
 *.pyc
+backend/db.sqlite3
 node_modules/
+test-results/
+.workbuddy/
 .server*.log
 *.log
-KnowBook/

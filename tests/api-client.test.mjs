@@ -1,4 +1,4 @@
-import test from "node:test";
+﻿import test from "node:test";
 import assert from "node:assert/strict";
 
 import { createApiClient } from "../frontend/src/api-client.js";
@@ -26,7 +26,7 @@ function mockFetch(routes) {
   return fetchImpl;
 }
 
-test("api client calls Flask health endpoint", async () => {
+test("api client calls Django health endpoint", async () => {
   const fetchImpl = mockFetch([
     { method: "GET", url: "http://127.0.0.1:5000/api/health", body: { ok: true } }
   ]);
@@ -93,5 +93,6 @@ test("api client reports backend errors with status", async () => {
   ]);
   const api = createApiClient({ baseUrl: "http://127.0.0.1:5000", fetchImpl });
 
-  await assert.rejects(() => api.health(), /Flask API 请求失败 500: boom/);
+  await assert.rejects(() => api.health(), /Django API 请求失败 500: boom/);
 });
+

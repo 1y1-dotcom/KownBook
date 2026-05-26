@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import {
   buildKnowledgeBase,
@@ -128,4 +130,23 @@ test("targeted exercises and grading mark weak graph nodes", () => {
   assert.equal(result.total, 3);
   assert.ok(result.weakNodeIds.includes(exercises[0].nodeId));
   assert.ok(result.nodeMastery[exercises[0].nodeId] < 0.6);
+});
+
+test("index html keeps source textarea closed before app script", () => {
+  const html = readFileSync(join(process.cwd(), "frontend", "index.html"), "utf8");
+  const sourceTextarea = html.match(/<textarea[^>]*id="sourceText"[^>]*>[\s\S]*?<\/textarea>/);
+
+  assert.ok(sourceTextarea, "source textarea should be present and closed");
+  assert.match(sourceTextarea[0], /placeholder="[^"]*"/);
+  assert.ok(!sourceTextarea[0].includes("<script"), "app script must not be swallowed by textarea markup");
+});
+
+test("index html keeps quoted attributes balanced", () => {
+  const lines = readFileSync(join(process.cwd(), "frontend", "index.html"), "utf8").split(/\r?\n/);
+  const unbalanced = lines
+    .map((line, index) => ({ line: index + 1, quotes: (line.match(/"/g) ?? []).length }))
+    .filter((item) => item.quotes % 2 !== 0)
+    .map((item) => item.line);
+
+  assert.deepEqual(unbalanced, []);
 });

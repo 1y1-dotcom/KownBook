@@ -1,4 +1,4 @@
-import math
+﻿import math
 import re
 from collections import Counter
 
@@ -153,7 +153,7 @@ def extract_graph(kb):
             "value": "相关",
         })
     return {
-        "engine": "RAGFlow-style Flask GraphRAG JSON",
+        "engine": "RAGFlow-style Django GraphRAG JSON",
         "categories": [{"name": name} for name in ["核心概念", "RAG 流程", "课程概念", "学习行为"]],
         "nodes": nodes,
         "links": links,
@@ -207,3 +207,4 @@ def grade_exercises(exercises, answers):
         "nodeMastery": {item["nodeId"]: item["mastery"] for item in feedback},
         "feedback": feedback,
     }
+

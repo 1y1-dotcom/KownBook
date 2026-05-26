@@ -1,4 +1,4 @@
-import {
+﻿import {
   answerQuestion,
   buildKnowledgeBase,
   estimateRagMetrics,
@@ -15,6 +15,7 @@ import {
 import { createApiClient } from "./api-client.js";
 
 const state = {
+  
   documents: [],
   kb: buildKnowledgeBase(getDefaultDocuments()),
   graph: null,
@@ -26,6 +27,7 @@ const state = {
   apiMode: false,
   apiClient: createApiClient({ baseUrl: "http://127.0.0.1:5000" })
 };
+window.__debugState = state;
 
 let graphChart = null;
 
@@ -56,7 +58,7 @@ function syncStats() {
   $("#statChars").textContent = state.kb.stats.characters.toLocaleString("zh-CN");
   $("#kbStatus").textContent = state.kb.stats.chunks ? "知识库已建立" : "等待资料";
   $("#kbStatus").classList.toggle("ready", state.kb.stats.chunks > 0);
-  $("#apiStatus").textContent = state.apiMode ? "Flask API" : "本地模拟";
+  $("#apiStatus").textContent = state.apiMode ? "Django API" : "本地模拟";
   $("#apiStatus").classList.toggle("ready", state.apiMode);
 }
 
@@ -385,13 +387,15 @@ async function rebuildKnowledgeBase(documents) {
 
   if (state.apiMode) {
     try {
+      console.log('[KnowBook] 正在发送 /api/ingest 请求...');
       refreshApiClient();
       const payload = await state.apiClient.ingest(state.documents);
+      console.log('[KnowBook] /api/ingest 请求成功:', payload);
       applyKnowledgePayload(payload);
-      setApiMessage("资料已发送到 Flask 后端解析，前端正在使用 API 返回的知识库和图谱。", "ok");
+      setApiMessage("资料已发送到 Django 后端解析，前端正在使用 API 返回的知识库和图谱。", "ok");
     } catch (error) {
-      state.apiMode = false;
-      $("#apiModeToggle").checked = false;
+      console.error('[KnowBook] /api/ingest 请求失败:', error);
+      setApiMessage(`Django API 暂时不可用：${error.message}`, "error");
       state.kb = buildKnowledgeBase(state.documents, { chunkSize, overlap });
       state.graph = extractKnowledgeGraph(state.kb);
       state.graphPath = highlightKnowledgePath(state.graph, state.lastAnswer, "RAG 为什么需要引用来源？");
@@ -399,7 +403,7 @@ async function rebuildKnowledgeBase(documents) {
       state.targetExercises = generateTargetedExercises(state.kb, state.graph, state.graphPath, 3);
       state.nodeMastery = {};
       state.lastAnswer = null;
-      setApiMessage(`Flask API 不可用，已退回本地模拟：${error.message}`, "error");
+      setApiMessage(`Django API 不可用，已退回本地模拟：${error.message}`, "error");
     }
   } else {
     state.kb = buildKnowledgeBase(state.documents, { chunkSize, overlap });
@@ -450,6 +454,7 @@ function bindEvents() {
   });
 
   $("#buildKbBtn").addEventListener("click", async () => {
+    console.log('[KnowBook] 建立知识库按钮被点击');
     const pasted = $("#sourceText").value.trim();
     const uploaded = $("#fileInput").files.length ? await readFiles($("#fileInput").files) : [];
     const documents = [
@@ -460,6 +465,7 @@ function bindEvents() {
   });
 
   $("#apiModeToggle").addEventListener("change", async (event) => {
+    console.log('[KnowBook] API 模式切换:', event.target.checked);
     state.apiMode = event.target.checked;
     refreshApiClient();
     syncStats();
@@ -468,27 +474,33 @@ function bindEvents() {
       return;
     }
     try {
+      console.log('[KnowBook] 正在发送 /api/health 请求 (toggle)...');
       const health = await state.apiClient.health();
-      setApiMessage(`Flask 后端可用：${health.engine ?? "API online"}`, "ok");
+      console.log('[KnowBook] /api/health 请求成功 (toggle):', health);
+      setApiMessage(`Django 后端可用：${health.engine ?? "API online"}`, "ok");
     } catch (error) {
-      state.apiMode = false;
-      event.target.checked = false;
+      console.error('[KnowBook] /api/health 请求失败 (toggle):', error);
       syncStats();
-      setApiMessage(`Flask 后端连接失败：${error.message}`, "error");
+      setApiMessage(`Django 后端连接失败：${error.message}`, "error");
     }
   });
 
   $("#checkApiBtn").addEventListener("click", async () => {
+    console.log('[KnowBook] 检测后端按钮被点击');
     refreshApiClient();
     try {
+      console.log('[KnowBook] 正在发送 /api/health 请求...');
       const health = await state.apiClient.health();
-      setApiMessage(`Flask 后端可用：${health.engine ?? "API online"}`, "ok");
+      console.log('[KnowBook] /api/health 请求成功:', health);
+      setApiMessage(`Django 后端可用：${health.engine ?? "API online"}`, "ok");
     } catch (error) {
-      setApiMessage(`Flask 后端连接失败：${error.message}`, "error");
+      console.error('[KnowBook] /api/health 请求失败:', error);
+      setApiMessage(`Django 后端连接失败：${error.message}`, "error");
     }
   });
 
   $("#questionForm").addEventListener("submit", async (event) => {
+    console.log('[KnowBook] 问答提交');
     event.preventDefault();
     const question = $("#questionInput").value.trim();
     if (!question) return;
@@ -498,17 +510,18 @@ function bindEvents() {
     if (state.apiMode) {
       try {
         refreshApiClient();
+        console.log('[KnowBook] 正在发送 /api/ask 请求...');
         const payload = await state.apiClient.ask(question);
+        console.log('[KnowBook] /api/ask 请求成功:', payload);
         result = payload.answer;
         state.graphPath = payload.graphPath ?? highlightKnowledgePath(state.graph, result, question);
         state.targetExercises = payload.exercises ?? generateTargetedExercises(state.kb, state.graph, state.graphPath, 3);
-        setApiMessage("本次问答来自 Flask API。", "ok");
+        setApiMessage("本次问答来自 Django API。", "ok");
       } catch (error) {
-        state.apiMode = false;
-        $("#apiModeToggle").checked = false;
+        console.error('[KnowBook] /api/ask 请求失败:', error);
         syncStats();
         result = answerQuestion(state.kb, question);
-        setApiMessage(`Flask API 问答失败，已退回本地模拟：${error.message}`, "error");
+        setApiMessage(`Django API 问答失败，已退回本地模拟：${error.message}`, "error");
       }
     } else {
       result = answerQuestion(state.kb, question);
@@ -560,20 +573,22 @@ function bindEvents() {
   $("#evalBtn").addEventListener("click", renderMetrics);
 
   $("#targetPracticeForm").addEventListener("submit", async (event) => {
+    console.log('[KnowBook] 针对性练习提交');
     event.preventDefault();
     const answers = Object.fromEntries(new FormData(event.currentTarget).entries());
     let result;
     if (state.apiMode) {
       try {
         refreshApiClient();
+        console.log('[KnowBook] 正在发送 /api/practice/grade 请求...');
         result = await state.apiClient.gradePractice(state.targetExercises, answers);
-        setApiMessage("练习批改来自 Flask API。", "ok");
+        console.log('[KnowBook] /api/practice/grade 请求成功:', result);
+        setApiMessage("练习批改来自 Django API。", "ok");
       } catch (error) {
-        state.apiMode = false;
-        $("#apiModeToggle").checked = false;
+        console.error('[KnowBook] /api/practice/grade 请求失败:', error);
         syncStats();
         result = gradeTargetedExercises(state.targetExercises, answers);
-        setApiMessage(`Flask API 批改失败，已退回本地模拟：${error.message}`, "error");
+        setApiMessage(`Django API 批改失败，已退回本地模拟：${error.message}`, "error");
       }
     } else {
       result = gradeTargetedExercises(state.targetExercises, answers);
@@ -597,3 +612,4 @@ bindEvents();
 refreshAll();
 addChat("assistant", "示例知识库已载入。你可以直接提问，也可以在工作台上传或粘贴自己的资料。");
 renderCitations({ retrieved: state.kb.chunks.slice(0, 3).map((chunk) => ({ ...chunk, score: 0, matchedTerms: [] })) });
+
