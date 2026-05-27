@@ -58,9 +58,47 @@ function splitBySentences(text) {
     .filter(Boolean);
 }
 
-export function chunkText(text, { chunkSize = 420, overlap = 60 } = {}) {
+export const DEFAULT_CHUNK_OPTIONS = {
+  chunkSize: 900,
+  overlap: 180,
+  minChunkSize: 180,
+  maxChunkSize: 2000,
+  minOverlap: 0,
+  maxOverlap: 400,
+  minGap: 20
+};
+
+function toFiniteNumber(value, fallback) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function clamp(value, min, max) {
+  return Math.min(max, Math.max(min, value));
+}
+
+export function normalizeChunkOptions(options = {}) {
+  const chunkSize = clamp(
+    Math.round(toFiniteNumber(options.chunkSize, DEFAULT_CHUNK_OPTIONS.chunkSize)),
+    DEFAULT_CHUNK_OPTIONS.minChunkSize,
+    DEFAULT_CHUNK_OPTIONS.maxChunkSize
+  );
+  const overlapCap = Math.min(
+    DEFAULT_CHUNK_OPTIONS.maxOverlap,
+    Math.max(DEFAULT_CHUNK_OPTIONS.minOverlap, chunkSize - DEFAULT_CHUNK_OPTIONS.minGap)
+  );
+  const overlap = clamp(
+    Math.round(toFiniteNumber(options.overlap, DEFAULT_CHUNK_OPTIONS.overlap)),
+    DEFAULT_CHUNK_OPTIONS.minOverlap,
+    overlapCap
+  );
+  return { chunkSize, overlap };
+}
+
+export function chunkText(text, options = {}) {
   const clean = normalizeText(text);
   if (!clean) return [];
+  const { chunkSize, overlap } = normalizeChunkOptions(options);
 
   const sentences = splitBySentences(clean);
   const chunks = [];
@@ -69,7 +107,7 @@ export function chunkText(text, { chunkSize = 420, overlap = 60 } = {}) {
   for (const sentence of sentences) {
     if ((current + sentence).length > chunkSize && current) {
       chunks.push(current.trim());
-      current = current.slice(Math.max(0, current.length - overlap));
+      current = overlap ? current.slice(Math.max(0, current.length - overlap)).trim() : "";
     }
     current = `${current}${current ? " " : ""}${sentence}`;
   }
@@ -118,6 +156,7 @@ function hasTermFrequency(termFrequency, term) {
 }
 
 export function buildKnowledgeBase(documents, options = {}) {
+  const chunkOptions = normalizeChunkOptions(options);
   const safeDocuments = (documents?.length ? documents : getDefaultDocuments())
     .map((doc, index) => ({
       id: `doc-${index + 1}`,
@@ -127,7 +166,7 @@ export function buildKnowledgeBase(documents, options = {}) {
     .filter((doc) => doc.text);
 
   const chunks = safeDocuments.flatMap((doc) =>
-    chunkText(doc.text, options).map((chunk, index) => {
+    chunkText(doc.text, chunkOptions).map((chunk, index) => {
       const tokens = tokenize(chunk);
       return {
         id: `${doc.id}-chunk-${index + 1}`,
@@ -144,6 +183,7 @@ export function buildKnowledgeBase(documents, options = {}) {
 
   return {
     createdAt: new Date().toISOString(),
+    chunkOptions,
     documents: safeDocuments.map((doc) => ({
       id: doc.id,
       name: doc.name,
@@ -320,7 +360,185 @@ function uniqueTermsFromText(text, limit = 10) {
     .slice(0, limit);
 }
 
-export function extractKnowledgeGraph(kb) {
+function _finalizeGraph(graph, kb) {
+  const dynNodes = _generateDynamicNodes(kb);
+  const mergedNodes = _mergeDynamicNodes(graph.nodes || [], dynNodes);
+  const extraLinks = _buildDynamicLinks(mergedNodes, kb);
+  const mergedLinks = [...(graph.links || []), ...extraLinks];
+  return withLearningRoute({ ...graph, nodes: mergedNodes, links: mergedLinks }, kb);
+}
+
+export function extractKnowledgeGraph(kb, options = {}) {
+  const graphMode = options.graphMode ?? "auto";
+  const text = [
+    ...(kb?.documents ?? []).map((doc) => doc.name ?? ""),
+    ...(kb?.chunks ?? []).map((chunk) => chunk.text ?? "")
+  ].join("\n").toLowerCase();
+  const templates = {
+    algorithm_problem_solution: {
+      label: "算法与数据结构图谱",
+      nodeTypes: ["scenario", "thinking_model", "solution", "implementation", "complexity_boundary"],
+      relationTypes: ["solves", "optimized_by", "alternative", "implements", "depends_on", "applies_to", "contrasts_with"],
+      depthProfile: ["scenario", "thinking_model", "solution", "implementation", "complexity_boundary"],
+      pathSkeleton: "场景 -> 思维模型 -> 方案/算法 -> 实现/变体 -> 复杂度/适用边界",
+      entityTypes: ["算法名称", "问题场景", "思维模型", "复杂度结论"]
+    },
+    systems_layered: {
+      label: "底层系统与架构图谱",
+      nodeTypes: ["hardware", "kernel", "runtime", "application", "language_abstraction", "mechanism"],
+      relationTypes: ["abstracts", "implements", "triggers", "depends_on", "maps_to", "manages"],
+      depthProfile: ["hardware", "kernel", "runtime", "application"],
+      pathSkeleton: "硬件 -> 内核/运行时 -> 应用/语言抽象",
+      entityTypes: ["硬件组件", "系统机制", "语言抽象", "异常触发"]
+    },
+    fullstack_component_dependency: {
+      label: "全栈工程依赖图谱",
+      nodeTypes: ["entry_component", "data_access", "service_api", "storage", "styling", "runtime", "auth"],
+      relationTypes: ["depends_on", "fetches_data_with", "calls", "styled_by", "renders", "persists_to", "authenticates_with"],
+      depthProfile: ["entry_component", "data_access", "service_api", "storage", "styling", "runtime"],
+      pathSkeleton: "入口组件 -> 数据访问 -> 服务/API -> 存储/样式/运行环境",
+      entityTypes: ["框架组件", "数据库访问", "API 接口", "样式系统"]
+    }
+  };
+  const score = (patterns) => patterns.reduce((sum, pattern) => sum + (pattern.test(text) ? 1 : 0), 0);
+  const detection = graphMode !== "auto"
+    ? {
+        mode: graphMode,
+        label: templates[graphMode]?.label ?? templates.algorithm_problem_solution.label,
+        strategy: "manual_override",
+        scores: {},
+        reason: `Forced to ${graphMode}.`
+      }
+    : (() => {
+        const scores = {
+          algorithm_problem_solution: score([/\brmq\b/i, /st表/i, /稀疏表/i, /前缀和/i, /静态区间/i, /线段树/i]),
+          systems_layered: score([/csapp/i, /指针/i, /虚拟内存/i, /\bmmu\b/i, /缺页/i, /内核/i]),
+          fullstack_component_dependency: score([/next\.js/i, /server component/i, /prisma/i, /tailwind/i, /route handler/i, /\bapi\b/i])
+        };
+        let mode = Object.entries(scores).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "algorithm_problem_solution";
+        if (!scores[mode]) mode = "algorithm_problem_solution";
+        return {
+          mode,
+          label: templates[mode].label,
+          strategy: "auto_detected",
+          scores,
+          reason: `Detected from material keywords with top score ${scores[mode] ?? 0}.`
+        };
+      })();
+  const mode = detection.mode;
+  const template = templates[mode] ?? templates.algorithm_problem_solution;
+  const findChunkIds = (aliases) => (kb?.chunks ?? [])
+    .filter((chunk) => aliases.some((alias) => String(chunk.text ?? "").toLowerCase().includes(String(alias).toLowerCase())))
+    .slice(0, 4)
+    .map((chunk) => chunk.id);
+  const makeNode = (name, type, aliases, metadata = {}) => ({
+    id: slugifyConcept(name),
+    name,
+    type,
+    category: type,
+    summary: `${name} is a graph node extracted from the current material.`,
+    keywords: [...new Set([name, ...aliases])],
+    sourceChunkIds: findChunkIds(aliases),
+    importance: 1,
+    symbolSize: 48,
+    value: Math.max(1, findChunkIds(aliases).length),
+    weak: false,
+    mastery: 0.82,
+    metadata
+  });
+  const makeLink = (source, target, type, label) => ({
+    id: `edge-${slugifyConcept(source)}-${slugifyConcept(target)}-${type}`,
+    source: slugifyConcept(source),
+    target: slugifyConcept(target),
+    type,
+    label,
+    value: label,
+    weight: 1
+  });
+  if (mode === "systems_layered") {
+    return _finalizeGraph({
+      engine: "KnowBook template-driven GraphRAG JSON",
+      mode,
+      modeLabel: template.label,
+      detection,
+      allowedNodeTypes: template.nodeTypes,
+      allowedRelationTypes: template.relationTypes,
+      categories: [{ name: "核心概念" }, ...template.nodeTypes.map((name) => ({ name }))],
+      depthProfile: template.depthProfile,
+      metadata: { pathSkeleton: template.pathSkeleton, ragflowGuidance: { entityTypes: template.entityTypes, relationDictionary: template.relationTypes } },
+      nodes: [
+        makeNode("C语言指针", "language_abstraction", ["c 语言指针", "c语言指针", "pointer"]),
+        makeNode("虚拟内存", "kernel", ["虚拟内存", "virtual memory"]),
+        makeNode("MMU", "hardware", ["mmu", "内存管理单元"]),
+        makeNode("缺页异常", "mechanism", ["缺页异常", "page fault"])
+      ],
+      links: [
+        makeLink("C语言指针", "虚拟内存", "maps_to", "地址映射"),
+        makeLink("MMU", "虚拟内存", "implements", "硬件实现"),
+        makeLink("虚拟内存", "缺页异常", "triggers", "触发")
+      ]
+    }, kb);
+  }
+  if (mode === "fullstack_component_dependency") {
+    return _finalizeGraph({
+      engine: "KnowBook template-driven GraphRAG JSON",
+      mode,
+      modeLabel: template.label,
+      detection,
+      allowedNodeTypes: template.nodeTypes,
+      allowedRelationTypes: template.relationTypes,
+      categories: [{ name: "核心概念" }, ...template.nodeTypes.map((name) => ({ name }))],
+      depthProfile: template.depthProfile,
+      metadata: { pathSkeleton: template.pathSkeleton, ragflowGuidance: { entityTypes: template.entityTypes, relationDictionary: template.relationTypes } },
+      nodes: [
+        makeNode("Server Component", "entry_component", ["server component", "next.js", "nextjs"]),
+        makeNode("Prisma", "data_access", ["prisma"]),
+        makeNode("Route Handler API", "service_api", ["route handler", "api"]),
+        makeNode("Tailwind CSS", "styling", ["tailwind", "tailwind css"])
+      ],
+      links: [
+        makeLink("Server Component", "Prisma", "fetches_data_with", "数据获取"),
+        makeLink("Server Component", "Tailwind CSS", "styled_by", "样式"),
+        makeLink("Server Component", "Route Handler API", "calls", "调用")
+      ]
+    }, kb);
+  }
+  if (mode === "algorithm_problem_solution" && (detection.strategy === "manual_override" || (detection.scores || {})[mode] > 0)) {
+    return _finalizeGraph({
+    engine: "KnowBook template-driven GraphRAG JSON",
+    mode,
+    modeLabel: template.label,
+    detection,
+    allowedNodeTypes: template.nodeTypes,
+    allowedRelationTypes: template.relationTypes,
+    categories: [{ name: "核心概念" }, ...template.nodeTypes.map((name) => ({ name }))],
+    depthProfile: template.depthProfile,
+    metadata: { pathSkeleton: template.pathSkeleton, ragflowGuidance: { entityTypes: template.entityTypes, relationDictionary: template.relationTypes } },
+    nodes: [
+      makeNode(text.includes("二维") || text.includes("rmq") ? "二维 RMQ 问题" : "静态区间查询", "scenario", ["二维 rmq", "rmq", "静态区间", "区间查询"]),
+      makeNode("静态预处理 + 常数时间查询", "thinking_model", ["预处理", "静态查询", "常数时间查询"]),
+      makeNode("ST表", "solution", ["st表", "稀疏表", "sparse table"], { complexity: { query: "O(1)" } }),
+      makeNode("二维前缀和", "solution", ["二维前缀和", "prefix sum", "二维累积和"], { complexity: { query: "O(1)" } }),
+      makeNode("线段树", "solution", ["线段树", "segment tree", "高频更新"], { complexity: { query: "O(log N)", update: "O(log N)" } }),
+      makeNode("稀疏表预处理", "implementation", ["稀疏表预处理", "倍增表"]),
+      makeNode("二维累积和矩阵", "implementation", ["二维累积和", "积分图"]),
+      makeNode("复杂度与适用边界", "complexity_boundary", ["复杂度", "适用场景", "高频更新", "静态查询"]),
+      ...[...new Set((kb?.chunks ?? []).flatMap((chunk) => chunk.tokens ?? []))]
+        .filter((term) => term.length >= 2)
+        .slice(0, 4)
+        .map((term) => makeNode(term, "scenario", [term]))
+    ],
+    links: [
+      makeLink(text.includes("二维") || text.includes("rmq") ? "二维 RMQ 问题" : "静态区间查询", "静态预处理 + 常数时间查询", "applies_to", "适用"),
+      makeLink("静态预处理 + 常数时间查询", "ST表", "solves", "求解"),
+      makeLink("静态预处理 + 常数时间查询", "二维前缀和", "solves", "求解"),
+      makeLink("ST表", "稀疏表预处理", "implements", "实现方式"),
+      makeLink("二维前缀和", "二维累积和矩阵", "implements", "实现方式"),
+      makeLink("ST表", "二维前缀和", "alternative", "替代方案"),
+      makeLink("线段树", "复杂度与适用边界", "optimized_by", "更新友好")
+    ]
+  }, kb);
+  }
   const summary = summarizeKnowledgeBase(kb);
   const seedTerms = new Set([
     ...summary.keyPoints,
@@ -382,12 +600,12 @@ export function extractKnowledgeGraph(kb) {
     }
   }
 
-  return {
+  return _finalizeGraph({
     engine: "RAGFlow-style GraphRAG JSON",
     categories,
     nodes,
     links: links.slice(0, 32)
-  };
+  }, kb);
 }
 
 export function highlightKnowledgePath(graph, answerResult, question = "") {
@@ -518,4 +736,409 @@ function performanceNow() {
     return performance.now();
   }
   return Date.now();
+}
+
+export function createTimer(label) {
+  const start = performanceNow();
+  return {
+    stop() {
+      const elapsed = Math.round(performanceNow() - start);
+      return { label, elapsed };
+    },
+    label
+  };
+}
+
+// ── LEARNING ROUTE ──
+
+export function routeStep(id, title, stage, whyLearnNow, learnAfter = [], extendsTo = [], branchOptions = [], recommendedQuestions = []) {
+  return { id: `route-step-${stage}-${slugifyConcept(id || title)}`, title, nodeId: id, stage, whyLearnNow, learnAfter, extendsTo, branchOptions, recommendedQuestions };
+}
+
+function _findNode(graph, preferredNames = [], preferredTypes = []) {
+  const nodes = graph.nodes || [];
+  for (const name of preferredNames) {
+    const match = nodes.find(node => node.name === name);
+    if (match) return match;
+  }
+  for (const type of preferredTypes) {
+    const match = nodes.find(node => node.type === type);
+    if (match) return match;
+  }
+  return nodes[0] || null;
+}
+
+function _graphNodeMap(graph) {
+  return Object.fromEntries((graph.nodes || []).map(node => [node.id, node]));
+}
+
+export function buildLearningRouteFromGraph(graphData, kb) {
+  const nodes = graphData?.nodes || [];
+  if (!nodes.length) return { learningRoute: [], startNodes: [], branchGroups: [], progressionSummary: "" };
+  const mode = graphData.mode || "algorithm_problem_solution";
+
+  if (mode === "systems_layered") {
+    return _buildSystemsRoute(graphData);
+  }
+  if (mode === "fullstack_component_dependency") {
+    return _buildFullstackRoute(graphData);
+  }
+  return _buildAlgorithmRoute(graphData);
+}
+
+function _buildAlgorithmRoute(graph) {
+  const scenario = _findNode(graph, [], ["scenario"]);
+  const thinking = _findNode(graph, ["静态预处理 + 常数时间查询"], ["thinking_model"]);
+  const solutions = (graph.nodes || []).filter(node => node.type === "solution");
+  const implementations = (graph.nodes || []).filter(node => node.type === "implementation");
+  const complexity = _findNode(graph, ["复杂度与适用边界"], ["complexity_boundary"]);
+  const prefNames = ["ST表", "二维前缀和", "线段树"];
+  const orderedSols = [];
+  for (const name of prefNames) {
+    for (const node of solutions) {
+      if (node.name === name && !orderedSols.includes(node)) orderedSols.push(node);
+    }
+  }
+  orderedSols.push(...solutions.filter(node => !orderedSols.includes(node)));
+  const primary = orderedSols[0] || null;
+  const nodeMap = _graphNodeMap(graph);
+  let linkedImpl = null;
+  if (primary) {
+    for (const link of graph.links || []) {
+      if (link.source === primary.id && link.type === "implements") {
+        linkedImpl = nodeMap[link.target];
+        if (linkedImpl) break;
+      }
+    }
+  }
+  if (!linkedImpl && implementations.length) linkedImpl = implementations[0];
+
+  const branchOpts = orderedSols.filter(node => node !== primary).map(node => ({
+    nodeId: node.id,
+    title: node.name,
+    fitFor: node.name === "二维前缀和" ? "静态矩形求和或子矩阵累计查询。" : node.name === "线段树" ? "区间高频更新或需要动态修改的场景。" : "同类静态区间问题的替代解法。",
+    tradeoff: node.name === "二维前缀和" ? "查询 O(1)，但频繁更新时重建代价较高。" : node.name === "线段树" ? "查询和更新都是 O(log N)，不如纯静态方案极致。" : "需要结合题目约束比较预处理成本和查询速度。",
+    leadsTo: complexity ? [complexity.name] : []
+  }));
+
+  const steps = [];
+  if (scenario) steps.push(routeStep(scenario.id, scenario.name, 1, "先把题目场景和输入输出目标钉住，后续选型才不会跑偏。", [], thinking ? [thinking.name] : [], [], [scenario.name + " 到底在问什么？"]));
+  if (thinking) steps.push(routeStep(thinking.id, thinking.name, steps.length + 1, "这一层是解题思维模型，决定你该从预处理、动态维护还是其他方向切入。", scenario ? [scenario.name] : [], primary ? [primary.name] : [], branchOpts, ["什么时候值得用预处理换查询速度？"]));
+  if (primary) steps.push(routeStep(primary.id, primary.name, steps.length + 1, "先吃透一条主方案，再回头比较替代方案，学习成本最低。", thinking ? [thinking.name] : [], linkedImpl ? [linkedImpl.name] : complexity ? [complexity.name] : [], [], [primary.name + " 的查询复杂度和适用边界是什么？"]));
+  if (linkedImpl) steps.push(routeStep(linkedImpl.id, linkedImpl.name, steps.length + 1, "实现层会把抽象算法变成你真正能写出来和调试的代码结构。", primary ? [primary.name] : [], complexity ? [complexity.name] : [], [], [linkedImpl.name + " 需要哪些预处理细节？"]));
+  if (complexity) steps.push(routeStep(complexity.id, complexity.name, steps.length + 1, "最后统一比较复杂度、更新代价和适用条件，才能在题目变体里做稳定选型。", linkedImpl ? [linkedImpl.name] : primary ? [primary.name] : [], [], [], ["哪些情况应该从 ST 表切换到线段树？"]));
+
+  const startNodes = steps.length ? [steps[0].nodeId] : [];
+  const branchGroups = branchOpts.length && thinking ? [{ id: "branch-" + thinking.id, anchorNodeId: thinking.id, anchorTitle: thinking.name, title: "同题多方案分支", options: branchOpts }] : [];
+  return { learningRoute: steps, startNodes, branchGroups, progressionSummary: "从题目场景入手，先建立预处理思维模型，再学习主方案并比较替代方案的复杂度与更新代价。" };
+}
+
+function _buildSystemsRoute(graph) {
+  const hardware = _findNode(graph, ["MMU"], ["hardware"]);
+  const kernel = _findNode(graph, ["虚拟内存"], ["kernel"]);
+  const pointer = _findNode(graph, ["C语言指针"], ["language_abstraction", "application"]);
+  const mechanism = _findNode(graph, ["缺页异常"], ["mechanism"]);
+  const branchOpts = mechanism ? [{ nodeId: mechanism.id, title: mechanism.name, fitFor: "理解地址访问在失配时是怎样被系统接住的。", tradeoff: "它解释的是触发链路，不是主抽象层级本身。", leadsTo: pointer ? [pointer.name] : [] }] : [];
+  const steps = [];
+  if (hardware) steps.push(routeStep(hardware.id, hardware.name, 1, "先从最底层的地址翻译硬件开始，后面的虚拟化机制才有落点。", [], kernel ? [kernel.name] : [], [], ["MMU 到底替操作系统做了哪部分地址转换？"]));
+  if (kernel) steps.push(routeStep(kernel.id, kernel.name, steps.length + 1, "虚拟内存是把硬件细节抽象给进程使用的关键中层。", hardware ? [hardware.name] : [], pointer ? [pointer.name] : [], branchOpts, ["缺页异常和虚拟内存管理是怎么串起来的？"]));
+  if (pointer) steps.push(routeStep(pointer.id, pointer.name, steps.length + 1, "最后回到语言层，你会知道指针为什么不是悬浮概念，而是虚拟地址抽象的上层接口。", kernel ? [kernel.name] : [], [], [], ["指针操作为什么会牵动虚拟地址空间？"]));
+  const startNodes = steps.length ? [steps[0].nodeId] : [];
+  const branchGroups = branchOpts.length && kernel ? [{ id: "branch-" + kernel.id, anchorNodeId: kernel.id, anchorTitle: kernel.name, title: "机制延伸", options: branchOpts }] : [];
+  return { learningRoute: steps, startNodes, branchGroups, progressionSummary: "先看 MMU 这样的硬件地址翻译，再理解虚拟内存如何管理抽象，最后映射到 C 语言指针等上层概念。" };
+}
+
+function _buildFullstackRoute(graph) {
+  const entry = _findNode(graph, ["Server Component"], ["entry_component"]);
+  const dataAccess = _findNode(graph, ["Prisma"], ["data_access"]);
+  const serviceApi = _findNode(graph, ["Route Handler API"], ["service_api"]);
+  const styling = _findNode(graph, ["Tailwind CSS"], ["styling"]);
+  const branchOpts = [];
+  if (serviceApi) branchOpts.push({ nodeId: serviceApi.id, title: serviceApi.name, fitFor: "需要封装服务边界、统一输入输出或复用后端逻辑时。", tradeoff: "多一层接口抽象，链路更清晰但调试路径更长。", leadsTo: styling ? [styling.name] : [] });
+  if (styling) branchOpts.push({ nodeId: styling.id, title: styling.name, fitFor: "界面交付阶段需要把组件语义和视觉系统绑定起来时。", tradeoff: "它不参与数据获取，但会影响组件可复用和维护成本。", leadsTo: [] });
+  const steps = [];
+  if (entry) steps.push(routeStep(entry.id, entry.name, 1, "先锁定页面入口组件，后面的数据流和依赖链才能顺着一个真实触发点展开。", [], dataAccess ? [dataAccess.name] : [], branchOpts, ["这个入口组件最先依赖谁来拿数据？"]));
+  if (dataAccess) steps.push(routeStep(dataAccess.id, dataAccess.name, steps.length + 1, "数据访问层通常是最先影响功能正确性的依赖，先学它最容易建立全链路心智模型。", entry ? [entry.name] : [], serviceApi ? [serviceApi.name] : [], [], ["Prisma 在这条链路里负责什么边界？"]));
+  if (serviceApi) steps.push(routeStep(serviceApi.id, serviceApi.name, steps.length + 1, "服务接口决定数据如何被封装和暴露，是调试请求问题的关键一层。", dataAccess ? [dataAccess.name] : [], styling ? [styling.name] : [], [], ["什么时候应该让组件直接查库，什么时候通过 API？"]));
+  if (styling) steps.push(routeStep(styling.id, styling.name, steps.length + 1, "最后补上样式和展示层，把功能依赖和用户可见交互串成完整链路。", serviceApi ? [serviceApi.name] : dataAccess ? [dataAccess.name] : [], [], [], ["Tailwind 在这个组件体系里承担的是局部样式还是设计系统角色？"]));
+  const startNodes = steps.length ? [steps[0].nodeId] : [];
+  const branchGroups = branchOpts.length && entry ? [{ id: "branch-" + entry.id, anchorNodeId: entry.id, anchorTitle: entry.name, title: "入口组件延伸", options: branchOpts }] : [];
+  return { learningRoute: steps, startNodes, branchGroups, progressionSummary: "从入口组件出发，先摸清数据访问，再沿着服务边界和样式依赖往外扩展，形成完整的工程数据流。" };
+}
+
+export function withLearningRoute(graphData, kb) {
+  const route = graphData.learningRoute?.length
+    ? { learningRoute: graphData.learningRoute, startNodes: graphData.startNodes || [], branchGroups: graphData.branchGroups || [], progressionSummary: graphData.progressionSummary || "" }
+    : buildLearningRouteFromGraph(graphData, kb);
+  const totalChunks = (kb?.chunks || []).length;
+  return { ...graphData, ...route, contextCoverage: graphData.contextCoverage || { chunksRead: totalChunks, totalChunks, coverageRatio: totalChunks ? 1 : 0 }, contextBatches: graphData.contextBatches || Math.max(1, Math.ceil(totalChunks / 6) || 1), contextStrategy: graphData.contextStrategy || "full_batch_route_summarization" };
+}
+
+// ── MARKDOWN RENDERING ──
+
+function escapeHtml(value) {
+  let output = "";
+  for (const char of String(value ?? "")) {
+    const code = char.charCodeAt(0);
+    if (code === 38) output += "&amp;";
+    else if (code === 60) output += "&lt;";
+    else if (code === 62) output += "&gt;";
+    else if (code === 34) output += "&quot;";
+    else if (code === 39) output += "&#39;";
+    else output += char;
+  }
+  return output;
+}
+
+export function renderInlineMarkdown(text) {
+  const tokens = [];
+  function stash(html) {
+    const key = "@@TOKEN" + tokens.length + "@@";
+    tokens.push(html);
+    return key;
+  }
+  function restore(rendered) {
+    return rendered.replace(/@@TOKEN(\d+)@@/g, (_, index) => tokens[Number(index)] || "");
+  }
+  const withCode = String(text || "").replace(/`([^`]+)`/g, (_, code) => stash("<code>" + escapeHtml(code) + "</code>"));
+  const withMath = withCode.replace(/\$([^$\n]+)\$/g, (_, expr) => stash("<span class=\"math-inline\" data-math=\"" + escapeHtml(expr.trim()) + "\">" + escapeHtml(expr.trim()) + "</span>"));
+  return restore(escapeHtml(withMath).replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>"));
+}
+
+export function renderMarkdown(markdown) {
+  const text = String(markdown || "").replace(/\r\n/g, "\n").trim();
+  if (!text) return "<p>暂无内容。</p>";
+  const html = [];
+  const lines = text.split("\n");
+  const listStack = [];
+  let paraLines = [];
+  function flushPara() {
+    if (!paraLines.length) return;
+    html.push("<p>" + renderInlineMarkdown(paraLines.join(" ")) + "</p>");
+    paraLines = [];
+  }
+  function flushAll() {
+    while (listStack.length) {
+      const level = listStack.pop();
+      if (level.liOpen) html.push("</li>");
+      html.push("</" + level.type + ">");
+    }
+  }
+  function closeListsTo(indent) {
+    while (listStack.length && listStack[listStack.length - 1].indent > indent) {
+      const level = listStack.pop();
+      if (level.liOpen) html.push("</li>");
+      html.push("</" + level.type + ">");
+    }
+  }
+  function ensureList(type, indent) {
+    closeListsTo(indent);
+    let current = listStack[listStack.length - 1];
+    if (current && indent === current.indent && current.type !== type) {
+      const level = listStack.pop();
+      if (level.liOpen) html.push("</li>");
+      html.push("</" + level.type + ">");
+      current = listStack[listStack.length - 1];
+    }
+    if (!current || indent > current.indent) {
+      html.push("<" + type + ">");
+      listStack.push({ type, indent, liOpen: false });
+      return;
+    }
+    if (indent === current.indent && current.liOpen) {
+      html.push("</li>");
+      current.liOpen = false;
+    }
+  }
+
+  let index = 0;
+  while (index < lines.length) {
+    const line = lines[index];
+    const indent = (line.match(/^\s*/) || [""])[0].length;
+    const trimmed = line.trim();
+    if (!trimmed) { flushPara(); flushAll(); index++; continue; }
+
+    if (trimmed.startsWith("$$")) {
+      flushPara(); flushAll();
+      let expr = "";
+      if (trimmed === "$$") {
+        const mathLines = []; index++;
+        while (index < lines.length && lines[index].trim() !== "$$") { mathLines.push(lines[index]); index++; }
+        expr = mathLines.join("\n");
+      } else if (trimmed.endsWith("$$") && trimmed.length > 4) {
+        expr = trimmed.slice(2, -2);
+      } else {
+        const mathLines = [trimmed.slice(2)]; index++;
+        while (index < lines.length) { const ml = lines[index]; if (ml.trim().endsWith("$$")) { mathLines.push(ml.trim().slice(0, -2)); break; } mathLines.push(ml); index++; }
+        expr = mathLines.join("\n");
+      }
+      html.push("<div class=\"math-block\" data-math=\"" + escapeHtml(expr.trim()) + "\">" + escapeHtml(expr.trim()) + "</div>");
+      index++; continue;
+    }
+
+    const heading = trimmed.match(/^(#{1,6})\s+(.*)$/);
+    if (heading) {
+      flushPara(); flushAll();
+      const level = Math.min(3, heading[1].length);
+      html.push("<h" + level + ">" + renderInlineMarkdown(heading[2]) + "</h" + level + ">");
+      index++; continue;
+    }
+
+    const ulMatch = trimmed.match(/^[-*]\s+(.*)$/);
+    if (ulMatch) { flushPara(); ensureList("ul", indent); html.push("<li>" + renderInlineMarkdown(ulMatch[1])); listStack[listStack.length - 1].liOpen = true; index++; continue; }
+
+    const olMatch = trimmed.match(/^\d+\.\s+(.*)$/);
+    if (olMatch) { flushPara(); ensureList("ol", indent); html.push("<li>" + renderInlineMarkdown(olMatch[1])); listStack[listStack.length - 1].liOpen = true; index++; continue; }
+
+    flushAll();
+    paraLines.push(trimmed);
+    index++;
+  }
+  flushPara(); flushAll();
+  return html.join("");
+}
+
+export function enhanceMathRendering(root) {
+  if (!root || typeof root.querySelectorAll !== "function") return;
+  const tryRender = (node, displayMode) => {
+    const source = node.getAttribute("data-math") || node.textContent || "";
+    if (window.katex?.render) {
+      try { window.katex.render(source, node, { displayMode, throwOnError: false, strict: "ignore" }); return; } catch (_) {}
+    }
+    node.textContent = source;
+  };
+  root.querySelectorAll(".math-inline").forEach(node => tryRender(node, false));
+  root.querySelectorAll(".math-block").forEach(node => tryRender(node, true));
+}
+
+export function setMarkdownContent(container, markdown) {
+  container.innerHTML = renderMarkdown(markdown);
+  enhanceMathRendering(container);
+}
+
+// ── SNIPPET / SUMMARY ──
+
+export function documentFormat(name) {
+  const lower = String(name || "").toLowerCase();
+  if (/\.(md|markdown|mdx)$/.test(lower)) return "Markdown";
+  if (/\.json$/.test(lower)) return "JSON";
+  if (/\.csv$/.test(lower)) return "CSV";
+  if (/\.pdf$/.test(lower)) return "PDF";
+  return "Text";
+}
+
+export function documentMime(name) {
+  return documentFormat(name) === "Markdown" ? "text/markdown" : "text/plain";
+}
+
+export function sentenceSnippets(kb, limit = 5) {
+  return (kb?.chunks || []).flatMap(chunk => {
+    const text = String(chunk.text || "");
+    return text.replace(/[#>*`_\-\[\]()]/g, " ")
+      .split(/(?<=[。！？!?；;.\n])/)
+      .map(s => s.trim())
+      .filter(Boolean);
+  }).slice(0, limit);
+}
+
+export function relevantSnippets(kb, question, limit = 3) {
+  const terms = [
+    ...(question.toLowerCase().match(/[a-z0-9+#.-]{2,}/g) || []),
+    ...(question.match(/[一-龥]{2,}/g) || [])
+  ];
+  const snippets = sentenceSnippets(kb, 12);
+  const scored = snippets.map((snippet, index) => ({
+    snippet, index,
+    score: terms.reduce((sum, term) => sum + (snippet.toLowerCase().includes(term.toLowerCase()) ? 1 : 0), 0)
+  }));
+  const picked = scored.filter(s => s.score > 0).sort((a, b) => b.score - a.score).slice(0, limit);
+  return (picked.length ? picked : scored.slice(0, limit)).map(s => s.snippet).filter(Boolean);
+}
+
+export function localCitationsFromDocuments(snippets, documents = []) {
+  return snippets.map((snippet, index) => ({
+    source: documents[0]?.name || "上传资料",
+    page: 1,
+    chunkIndex: index + 1,
+    score: 0.75,
+    quote: snippet.slice(0, 160)
+  }));
+}
+
+export function buildSummaryFromDocuments(kb) {
+  const keywords = ((kb?.chunks || []).flatMap(c => (c.tokens || []).slice(0, 3))).slice(0, 8);
+  const themes = sentenceSnippets(kb, 5);
+  const kwSet = [...new Set(keywords)].slice(0, 6);
+  return {
+    title: kb?.documents?.[0]?.name || "上传资料",
+    keyPoints: kwSet,
+    themes: themes,
+    examPoints: kwSet.slice(0, 5).map((term, i) => ({ id: i + 1, title: "考点 " + (i + 1) + ": " + term, prompt: "解释「" + term + "」在资料中的作用，并举一个应用场景。" })),
+    reviewOrder: kwSet
+  };
+}
+
+// ── DYNAMIC GRAPH NODE GENERATION ──
+
+function _templateDefaultNodeNames() {
+  return new Set([
+    "静态区间查询", "二维 RMQ 问题", "静态预处理 + 常数时间查询", "ST表", "二维前缀和", "线段树",
+    "稀疏表预处理", "二维累积和矩阵", "复杂度与适用边界",
+    "C语言指针", "虚拟内存", "MMU", "缺页异常",
+    "Server Component", "Prisma", "Route Handler API", "Tailwind CSS"
+  ].map(s => s.toLowerCase()));
+}
+
+function _generateDynamicNodes(kb) {
+  const allTerms = new Map();
+  (kb?.chunks || []).forEach(chunk => {
+    (chunk.tokens || []).forEach(term => {
+      if (term.length >= 2 && !STOP_WORDS.has(term)) {
+        allTerms.set(term, (allTerms.get(term) || 0) + 1);
+      }
+    });
+  });
+  const templateNames = _templateDefaultNodeNames();
+  return [...allTerms.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .filter(([term]) => !templateNames.has(term.toLowerCase()) && allTerms.get(term) >= 2)
+    .slice(0, 10)
+    .map(([term, freq]) => {
+      const chunkHits = (kb?.chunks || []).filter(c => c.tokens.includes(term));
+      return {
+        id: slugifyConcept(term),
+        name: term,
+        type: "core_concept",
+        category: inferCategory(term),
+        summary: term + " is extracted from uploaded materials (appears " + freq + " times).",
+        keywords: [term],
+        sourceChunkIds: chunkHits.slice(0, 4).map(c => c.id),
+        importance: Math.min(1, freq / 10),
+        symbolSize: Math.min(58, 28 + freq * 3),
+        value: freq,
+        weak: false,
+        mastery: 0.75
+      };
+    });
+}
+
+function _mergeDynamicNodes(existingNodes, dynamicNodes) {
+  const existingIds = new Set(existingNodes.map(n => n.id));
+  return [...existingNodes, ...dynamicNodes.filter(n => !existingIds.has(n.id))];
+}
+
+function _buildDynamicLinks(nodes, kb) {
+  const links = [];
+  const nodeNames = nodes.map(n => n.name);
+  for (const chunk of kb?.chunks || []) {
+    const chunkIds = nodes.filter(n => chunk.tokens.includes(n.name)).map(n => n.id).slice(0, 5);
+    for (let i = 0; i < chunkIds.length - 1; i++) {
+      const src = chunkIds[i];
+      const tgt = chunkIds[i + 1];
+      if (src !== tgt && !links.some(l => l.source === src && l.target === tgt)) {
+        links.push({ id: "edge-" + src + "-" + tgt, source: src, target: tgt, type: "related", label: "相关", value: "相关", weight: 1 });
+      }
+    }
+  }
+  return links.slice(0, 20);
 }

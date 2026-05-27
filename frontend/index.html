@@ -7,6 +7,8 @@
 <link rel="icon" href="data:,">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 :root{
@@ -250,12 +252,12 @@ body::after{
 /* ── FIELDS ── */
 .field{display:flex;flex-direction:column;gap:5px;margin-bottom:14px}
 .field span{font-size:12px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:.5px}
-.field textarea,.field input[type=text],.field input[type=url]{
+.field textarea,.field input[type=text],.field input[type=url],.field select{
   padding:10px 14px;border-radius:var(--r-md);border:1.5px solid var(--border);
   font-family:var(--font);font-size:14px;color:var(--text-body);background:var(--cream2);
   resize:vertical;transition:border-color .15s;
 }
-.field textarea:focus,.field input:focus{outline:none;border-color:var(--pink);background:var(--white)}
+.field textarea:focus,.field input:focus,.field select:focus{outline:none;border-color:var(--pink);background:var(--white)}
 .field.compact{flex-direction:row;align-items:center;gap:10px}
 .field.compact span{white-space:nowrap;min-width:32px}
 .field.compact input,.field.compact select{
@@ -339,7 +341,53 @@ body::after{
 
 /* ── GRAPH ── */
 .graph-layout{display:grid;grid-template-columns:1.6fr 1fr;gap:20px}
-.graph-chart{width:100%;height:460px;border-radius:var(--r-lg);background:var(--cream2);border:1px solid var(--border);overflow:hidden}
+.learning-route-view{display:flex;flex-direction:column;gap:14px;margin-bottom:16px}
+.route-step{
+  padding:18px;border-radius:var(--r-lg);border:1px solid var(--border);
+  background:linear-gradient(180deg,var(--white),var(--cream2));
+  box-shadow:var(--shadow-card);
+}
+.route-step-header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px;flex-wrap:wrap}
+.route-step-badge{
+  padding:5px 12px;border-radius:999px;background:var(--lavender-light);
+  color:var(--lavender-deep);font-size:11px;font-weight:900;letter-spacing:.4px;text-transform:uppercase;
+}
+.route-step-title{font-size:18px;font-weight:900;color:var(--text-head)}
+.route-step-subtitle{font-size:13px;color:var(--text-muted);margin-bottom:10px}
+.route-step-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:12px 0}
+.route-step-card{
+  padding:12px;border-radius:var(--r-md);background:var(--white);border:1px solid var(--border);
+}
+.route-step-card strong{display:block;font-size:12px;color:var(--lavender-deep);margin-bottom:5px}
+.route-step-card span{font-size:13px;color:var(--text-body)}
+.route-step-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
+.route-node-button,.route-branch-button{
+  padding:9px 14px;border-radius:var(--r-md);border:1px solid rgba(176,138,232,.45);
+  background:var(--white);color:var(--lavender-deep);font-family:var(--font);
+  font-size:13px;font-weight:800;cursor:pointer;transition:all .15s;
+}
+.route-node-button:hover,.route-branch-button:hover{background:var(--lavender-light);border-color:var(--lavender)}
+.route-branches{margin-top:14px;display:grid;gap:10px}
+.route-branch{
+  padding:14px;border-radius:var(--r-md);background:var(--cream2);border:1px solid var(--border);
+}
+.route-branch-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:6px;flex-wrap:wrap}
+.route-branch-head strong{font-size:14px;color:var(--text-head)}
+.route-branch-tag{
+  padding:4px 10px;border-radius:999px;background:var(--gold-light);
+  color:#8B6000;font-size:11px;font-weight:800;
+}
+.route-empty{
+  padding:18px;border-radius:var(--r-lg);background:var(--cream2);border:1px dashed var(--border-strong);
+  color:var(--text-muted);font-size:13px;
+}
+.graph-debug{
+  border:1px solid var(--border);border-radius:var(--r-lg);padding:14px;background:var(--cream2);
+}
+.graph-debug-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap}
+.graph-debug-head strong{font-size:13px;color:var(--text-head)}
+.graph-debug-head span{font-size:12px;color:var(--text-muted)}
+.graph-chart{width:100%;height:300px;border-radius:var(--r-lg);background:var(--white);border:1px solid var(--border);overflow:hidden}
 .graph-json{
   display:none;font-size:11px;background:var(--text-head);color:#D4AAFF;
   padding:16px;border-radius:var(--r-md);margin-top:12px;overflow:auto;max-height:200px;
@@ -349,6 +397,13 @@ body::after{
   border:1px solid rgba(176,138,232,.3);font-size:13px;color:var(--lavender-deep);
   margin-bottom:14px;min-height:44px;font-weight:600;
 }
+.node-explanation{
+  padding:14px;border-radius:var(--r-md);background:var(--white);border:1px solid var(--border);
+  box-shadow:var(--shadow-card);font-size:13px;color:var(--text-body);line-height:1.7;margin-bottom:14px;
+}
+.node-explanation h3{font-size:15px;color:var(--text-head);margin-bottom:8px}
+.node-explanation strong{color:var(--lavender-deep)}
+.node-explanation ul{padding-left:18px;margin-top:6px;display:flex;flex-direction:column;gap:3px}
 .tutor-card{
   padding:14px;border-radius:var(--r-md);background:var(--cream2);border:1px solid var(--border);
   margin-bottom:14px;
@@ -372,6 +427,20 @@ body::after{
   border-bottom-left-radius:4px;box-shadow:var(--shadow-card);
 }
 .chat-bubble.bot::before{content:'✦ KnowBook ';color:var(--pink);font-size:11px;font-weight:700;display:block;margin-bottom:4px}
+.chat-bubble.bot.rich{width:100%;max-width:none;padding:16px 18px}
+.chat-bubble.bot.rich h1{font-size:20px;font-weight:900;color:var(--text-head);margin:0 0 10px}
+.chat-bubble.bot.rich h2{font-size:17px;font-weight:800;color:var(--lavender-deep);margin:16px 0 8px}
+.chat-bubble.bot.rich h3{font-size:15px;font-weight:800;color:var(--lavender-deep);margin:14px 0 6px}
+.chat-bubble.bot.rich h1:first-child,.chat-bubble.bot.rich h2:first-child,.chat-bubble.bot.rich h3:first-child{margin-top:0}
+.chat-bubble.bot.rich p{margin:0 0 8px}
+.chat-bubble.bot.rich ul,.chat-bubble.bot.rich ol{padding-left:18px;display:flex;flex-direction:column;gap:4px;margin:0 0 8px}
+.chat-bubble.bot.rich code{padding:1px 6px;border-radius:8px;background:var(--cream2);font-size:12px}
+.chat-bubble.bot.rich .math-inline,.summary-view .math-inline{display:inline-block;padding:0 2px}
+.chat-bubble.bot.rich .math-block,.summary-view .math-block{
+  margin:10px 0;padding:12px 14px;border-radius:var(--r-md);
+  background:var(--cream2);border:1px solid var(--border);overflow-x:auto;
+  font-family:'Times New Roman',serif;
+}
 .question-form{display:flex;gap:10px;margin-top:14px}
 .question-form input{
   flex:1;padding:10px 16px;border-radius:var(--r-md);
@@ -388,9 +457,11 @@ body::after{
 
 /* ── SUMMARY / QUIZ ── */
 .summary-view{font-size:14px;color:var(--text-body);line-height:1.8}
+.summary-view h1{font-size:22px;font-weight:900;color:var(--text-head);margin:0 0 12px}
+.summary-view h2{font-size:17px;font-weight:800;color:var(--lavender-deep);margin:18px 0 8px}
 .summary-view h3{font-size:15px;font-weight:800;color:var(--text-head);margin:16px 0 6px}
-.summary-view h3:first-child{margin-top:0}
-.summary-view ul{padding-left:18px;display:flex;flex-direction:column;gap:4px}
+.summary-view h1:first-child,.summary-view h2:first-child,.summary-view h3:first-child{margin-top:0}
+.summary-view ul,.summary-view ol{padding-left:18px;display:flex;flex-direction:column;gap:4px}
 .quiz-list{display:flex;flex-direction:column;gap:14px;margin-bottom:12px}
 .quiz-item{border:1px solid var(--border);border-radius:var(--r-md);overflow:hidden}
 .quiz-q{padding:12px 14px;background:var(--lavender-light);font-size:13px;font-weight:700;color:var(--lavender-deep)}
@@ -453,6 +524,108 @@ body::after{
   animation:shimmer 1.4s infinite;margin-bottom:8px;
 }
 @keyframes shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
+
+/* ── LOADING ── */
+.loading-overlay{
+  position:absolute;inset:0;z-index:10;
+  background:rgba(255,255,255,0.75);backdrop-filter:blur(2px);
+  display:flex;align-items:center;justify-content:center;
+  border-radius:var(--r-xl);
+}
+.loading-overlay .spinner{
+  width:32px;height:32px;
+  border:3px solid var(--pink-light);border-top-color:var(--pink);
+  border-radius:50%;animation:spin 0.8s linear infinite;
+}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+.chunk-item.loading{
+  opacity:0.6;animation:pulse-opacity 1.5s ease-in-out infinite;
+}
+@keyframes pulse-opacity{0%,100%{opacity:0.6}50%{opacity:0.3}}
+
+.progress-bar{
+  height:4px;border-radius:4px;background:var(--cream2);
+  overflow:hidden;margin:12px 0;
+}
+.progress-bar .fill{
+  height:100%;border-radius:4px;
+  background:linear-gradient(90deg,var(--pink),var(--lavender));
+  transition:width 0.5s ease;width:0%;
+}
+
+/* ── CHAT LOADING ── */
+.chat-bubble.bot.loading{
+  display:flex;align-items:center;gap:10px;
+}
+.chat-bubble.bot.loading .dots{
+  display:inline-flex;gap:4px;
+}
+.chat-bubble.bot.loading .dots span{
+  width:8px;height:8px;border-radius:50%;
+  background:var(--pink);display:inline-block;
+  animation:dot-bounce 1.4s ease-in-out infinite both;
+}
+.chat-bubble.bot.loading .dots span:nth-child(2){animation-delay:-0.16s}
+.chat-bubble.bot.loading .dots span:nth-child(3){animation-delay:0s}
+@keyframes dot-bounce{
+  0%,80%,100%{transform:scale(0.6);opacity:0.4}
+  40%{transform:scale(1);opacity:1}
+}
+
+/* ── CHUNK EXPAND ── */
+.chunk-metadata-expanded{
+  margin-top:8px;padding:10px;border-radius:var(--r-sm);
+  background:var(--cream2);font-size:12px;color:var(--text-muted);line-height:1.6;
+  display:none;
+}
+.chunk-item.expanded .chunk-metadata-expanded{display:block}
+.chunk-toggle-btn{
+  background:none;border:none;cursor:pointer;padding:4px 0;
+  color:var(--lavender-deep);font-weight:700;font-size:12px;font-family:var(--font);
+}
+.chunk-toggle-btn:hover{color:var(--pink-deep)}
+
+/* ── GRAPH ENHANCED ── */
+.graph-chart{width:100%;height:480px;border-radius:var(--r-lg);background:var(--white);border:1px solid var(--border);overflow:hidden}
+
+/* ── ROUTE VISUALIZATION ── */
+.route-visualization{
+  display:flex;flex-direction:column;gap:0;
+  margin:10px 0;position:relative;
+}
+.route-visualization::before{
+  content:'';position:absolute;left:23px;top:8px;bottom:8px;
+  width:3px;background:linear-gradient(180deg,var(--pink),var(--lavender),var(--mint));
+  border-radius:3px;
+}
+.route-viz-step{
+  display:flex;align-items:flex-start;gap:14px;
+  padding:10px 0;position:relative;cursor:pointer;
+}
+.route-viz-step::before{
+  content:'';z-index:1;width:13px;height:13px;border-radius:50%;
+  flex-shrink:0;margin-top:7px;margin-left:18px;
+  border:3px solid var(--white);background:var(--lavender);
+  box-shadow:0 0 0 3px var(--lavender-deep);
+}
+.route-viz-step.active::before{
+  background:var(--pink);box-shadow:0 0 0 3px var(--pink);
+  animation:pulse-dot 2s ease-in-out infinite;
+}
+@keyframes pulse-dot{
+  0%,100%{box-shadow:0 0 0 3px var(--pink)}
+  50%{box-shadow:0 0 0 7px rgba(255,107,168,0.25)}
+}
+.route-viz-step:hover .viz-content{transform:translateX(4px)}
+.route-viz-step .viz-content{
+  flex:1;padding:14px 16px;border-radius:var(--r-md);
+  border:1px solid var(--border);background:var(--white);
+  box-shadow:var(--shadow-card);transition:transform .2s;
+}
+.route-viz-step .route-branch-chips{
+  display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;
+}
 
 /* ── RESPONSIVE hint ── */
 @media(max-width:900px){
@@ -546,10 +719,10 @@ body::after{
               <p class="eyebrow">Step 1</p>
               <h2>上传或粘贴资料</h2>
             </div>
-            <span class="tag">TXT / MD / 粘贴文本</span>
+            <span class="tag">TXT / Markdown / MDX / 粘贴文本</span>
           </div>
           <label class="file-drop">
-            <input id="fileInput" type="file" multiple accept=".txt,.md,.markdown,.csv,.json,.pdf" />
+            <input id="fileInput" type="file" multiple accept=".txt,.md,.markdown,.mdx,.csv,.json,.pdf" />
             <span>🌸 选择资料文件</span>
             <small>PDF 在静态 Demo 中会作为文本尝试读取；真实版可接入 pdf parser。</small>
           </label>
@@ -559,14 +732,23 @@ body::after{
           </label>
           <div class="control-row">
             <label class="range-field">
-              <span>Chunk 大小 <b id="chunkSizeValue">420</b></span>
-              <input id="chunkSize" type="range" min="180" max="780" step="60" value="420" />
+              <span>Chunk 大小 <b id="chunkSizeValue">900</b></span>
+              <input id="chunkSize" type="range" min="180" max="2000" step="20" value="900" />
             </label>
             <label class="range-field">
-              <span>重叠长度 <b id="overlapValue">60</b></span>
-              <input id="overlap" type="range" min="0" max="180" step="30" value="60" />
+              <span>重叠长度 <b id="overlapValue">180</b></span>
+              <input id="overlap" type="range" min="0" max="400" step="20" value="180" />
             </label>
           </div>
+          <label class="field">
+            <span>图谱模式</span>
+            <select id="graphMode">
+              <option value="auto">自动识别（推荐）</option>
+              <option value="algorithm_problem_solution">算法与数据结构图谱</option>
+              <option value="systems_layered">底层系统与架构图谱</option>
+              <option value="fullstack_component_dependency">全栈工程依赖图谱</option>
+            </select>
+          </label>
           <div class="button-row">
             <button id="buildKbBtn" class="primary-button">✨ 建立知识库</button>
             <button id="clearBtn" class="ghost-button">清空</button>
@@ -609,14 +791,21 @@ body::after{
           <div class="panel-heading">
             <div>
               <p class="eyebrow">GraphRAG</p>
-              <h2>RAGFlow 风格知识图谱</h2>
+              <h2>学习路线图谱</h2>
             </div>
             <div class="button-row">
               <button id="graphBtn" class="secondary-button">🔄 刷新图谱</button>
               <button id="jsonBtn" class="ghost-button">查看 JSON</button>
             </div>
           </div>
-          <div id="graphChart" class="graph-chart" role="img" aria-label="知识图谱可视化"></div>
+          <div id="learningRouteView" class="learning-route-view"></div>
+          <div class="graph-debug">
+            <div class="graph-debug-head">
+              <strong>关系调试视图</strong>
+              <span>关系图保留为次级查看，不再承担主学习导航。</span>
+            </div>
+            <div id="graphChart" class="graph-chart" role="img" aria-label="知识图谱关系调试视图"></div>
+          </div>
           <pre id="graphJson" class="graph-json"></pre>
         </section>
 
@@ -628,6 +817,10 @@ body::after{
             </div>
           </div>
           <div id="pathInsight" class="path-insight">🌟 请先建立知识库，再刷新图谱。</div>
+          <div id="graphExplanation" class="node-explanation">
+            <h3>点击学习步骤查看讲解</h3>
+            <p>建立知识库并刷新图谱后，点击任意主线步骤或分支卡片即可调用后端大模型生成讲解。</p>
+          </div>
           <div class="tutor-card">
             <strong>当前智能体动作</strong>
             <ol>
@@ -776,319 +969,6 @@ body::after{
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
-<script>
-/* ── TAB SWITCHING ── */
-document.querySelectorAll('.nav-button').forEach(btn=>{
-  btn.addEventListener('click',()=>{
-    document.querySelectorAll('.nav-button').forEach(b=>b.classList.remove('active'));
-    document.querySelectorAll('.tab-panel').forEach(p=>p.classList.remove('active'));
-    btn.classList.add('active');
-    const tab=document.getElementById(btn.dataset.tab);
-    if(tab)tab.classList.add('active');
-  });
-});
-
-/* ── RANGE DISPLAY ── */
-document.getElementById('chunkSize').addEventListener('input',e=>document.getElementById('chunkSizeValue').textContent=e.target.value);
-document.getElementById('overlap').addEventListener('input',e=>document.getElementById('overlapValue').textContent=e.target.value);
-
-/* ── SAMPLE DATA ── */
-const SAMPLE=`TCP/IP 协议栈是互联网通信的基础。\n\nTCP 三次握手过程：\n1. 客户端发送 SYN 包，进入 SYN-SENT 状态。\n2. 服务端收到后回复 SYN-ACK，进入 SYN-RECEIVED。\n3. 客户端发送 ACK，双方进入 ESTABLISHED 状态。\n\n三次握手的目的：\n- 确认双方收发能力正常\n- 同步双方的初始序列号（ISN）\n- 防止已失效的连接请求报文再次到达服务端\n\nHTTP 是应用层协议，默认运行在 TCP 80 端口；HTTPS 运行在 443 端口并通过 TLS 加密。\n\nDNS（域名系统）将域名解析为 IP 地址，递归查询过程：\n根域名服务器 → 顶级域名服务器 → 权威域名服务器。`;
-
-document.getElementById('loadSampleBtn').addEventListener('click',()=>{
-  document.getElementById('sourceText').value=SAMPLE;
-  showNotification('示例资料已导入 ✦');
-});
-
-/* ── BUILD KB ── */
-let kbBuilt=false;
-document.getElementById('buildKbBtn').addEventListener('click',()=>{
-  const text=document.getElementById('sourceText').value.trim();
-  if(!text){showNotification('请先输入资料内容 ♡','warn');return;}
-  const items=document.getElementById('pipelineList').querySelectorAll('li');
-  let i=0;
-  const run=()=>{
-    if(i>0)items[i-1].classList.remove('active'),items[i-1].classList.add('done');
-    if(i<items.length){items[i].classList.add('active');i++;setTimeout(run,600);}
-    else{
-      kbBuilt=true;
-      buildStats(text);buildChunks(text);
-      document.getElementById('kbStatus').textContent='知识库就绪 ✦';
-      document.getElementById('kbStatus').style.background='var(--mint-light)';
-      document.getElementById('kbStatus').style.color='#0A7060';
-      document.getElementById('kbStatus').style.borderColor='var(--mint)';
-      showNotification('知识库建立完成！可以开始提问啦 ✨');
-    }
-  };run();
-});
-
-function buildStats(text){
-  const chunks=chunkText(text,+document.getElementById('chunkSize').value,+document.getElementById('overlap').value);
-  document.getElementById('statDocs').textContent=1;
-  document.getElementById('statChunks').textContent=chunks.length;
-  document.getElementById('statChars').textContent=text.replace(/\s/g,'').length;
-}
-
-function chunkText(text,size,overlap){
-  const chunks=[];let i=0;
-  while(i<text.length){chunks.push(text.slice(i,i+size));i+=size-overlap;}
-  return chunks;
-}
-
-function buildChunks(text){
-  const chunks=chunkText(text,+document.getElementById('chunkSize').value,+document.getElementById('overlap').value);
-  const grid=document.getElementById('chunkPreview');grid.innerHTML='';
-  chunks.forEach((c,idx)=>{
-    const d=document.createElement('div');d.className='chunk-item';
-    d.innerHTML=`<div class="chunk-meta"><span>Chunk ${idx+1}</span><span>${c.length} 字</span></div><div>${c.substring(0,160)}${c.length>160?'…':''}</div>`;
-    grid.appendChild(d);
-  });
-  const dl=document.getElementById('docList');dl.innerHTML='';
-  const di=document.createElement('div');di.className='doc-item';di.textContent='粘贴资料.txt';dl.appendChild(di);
-}
-
-/* ── CLEAR ── */
-document.getElementById('clearBtn').addEventListener('click',()=>{
-  document.getElementById('sourceText').value='';
-  document.getElementById('chunkPreview').innerHTML='';
-  document.getElementById('docList').innerHTML='';
-  document.getElementById('pipelineList').querySelectorAll('li').forEach(li=>{li.classList.remove('done','active');});
-  document.getElementById('statDocs').textContent=0;
-  document.getElementById('statChunks').textContent=0;
-  document.getElementById('statChars').textContent=0;
-  document.getElementById('kbStatus').textContent='等待资料';
-  kbBuilt=false;
-});
-
-/* ── GRAPH ── */
-let chartInst=null;
-document.getElementById('graphBtn').addEventListener('click',()=>{
-  if(!kbBuilt){showNotification('请先建立知识库 ♡','warn');return;}
-  const nodes=[
-    {id:'TCP',name:'TCP',symbolSize:48,category:0},
-    {id:'三次握手',name:'三次握手',symbolSize:38,category:0},
-    {id:'SYN',name:'SYN',symbolSize:28,category:1},
-    {id:'ACK',name:'ACK',symbolSize:28,category:1},
-    {id:'HTTP',name:'HTTP',symbolSize:42,category:2},
-    {id:'HTTPS',name:'HTTPS',symbolSize:38,category:2},
-    {id:'TLS',name:'TLS',symbolSize:30,category:3},
-    {id:'DNS',name:'DNS',symbolSize:40,category:3},
-    {id:'IP',name:'IP',symbolSize:44,category:0},
-  ];
-  const links=[
-    {source:'TCP',target:'三次握手'},{source:'三次握手',target:'SYN'},
-    {source:'三次握手',target:'ACK'},{source:'HTTP',target:'TCP'},
-    {source:'HTTPS',target:'TLS'},{source:'HTTPS',target:'HTTP'},
-    {source:'DNS',target:'IP'},{source:'TCP',target:'IP'},
-  ];
-  const container=document.getElementById('graphChart');
-  if(!chartInst)chartInst=echarts.init(container);
-  chartInst.setOption({
-    backgroundColor:'transparent',
-    series:[{
-      type:'graph',layout:'force',
-      roam:true,label:{show:true,position:'right',color:'#4A3060',fontFamily:'Nunito, Noto Sans SC, sans-serif',fontWeight:'bold'},
-      itemStyle:{borderColor:'#fff',borderWidth:2},
-      lineStyle:{color:'source',opacity:.6,curveness:.3,width:2},
-      emphasis:{focus:'adjacency'},
-      edgeSymbol:['none','arrow'],
-      categories:[
-        {name:'协议',itemStyle:{color:'#FF6BA8'}},
-        {name:'字段',itemStyle:{color:'#67E8F9'}},
-        {name:'应用层',itemStyle:{color:'#B08AE8'}},
-        {name:'基础',itemStyle:{color:'#FFCC5C'}},
-      ],
-      data:nodes,links,
-      force:{repulsion:200,edgeLength:[80,200]},
-    }]
-  });
-  document.getElementById('pathInsight').innerHTML='🌟 <strong>TCP → 三次握手</strong> 是当前知识路径中的核心节点，建议重点复习。';
-});
-
-document.getElementById('jsonBtn').addEventListener('click',()=>{
-  const j=document.getElementById('graphJson');
-  j.style.display=j.style.display==='block'?'none':'block';
-  if(j.style.display==='block')j.textContent=JSON.stringify({nodes:9,edges:8,status:'mock'},null,2);
-});
-
-/* ── CHAT ── */
-const mockAnswers={
-  default:'根据资料，TCP 三次握手是为了确认双方收发能力、同步序列号，并防止过期请求造成混乱。每次回答均有来源引用 ✦',
-  '三次握手':'三次握手过程：① 客户端发 SYN → ② 服务端回 SYN-ACK → ③ 客户端发 ACK。完成后双方进入 ESTABLISHED 状态。',
-  'DNS':'DNS 将域名解析为 IP 地址，递归查询：根域名 → 顶级域名 → 权威域名服务器。',
-  'HTTP':'HTTP 运行在 TCP 80 端口，HTTPS 运行在 443 端口并通过 TLS/SSL 进行加密传输。',
-};
-document.getElementById('questionForm').addEventListener('submit',e=>{
-  e.preventDefault();
-  const q=document.getElementById('questionInput').value.trim();
-  if(!q)return;
-  if(!kbBuilt){showNotification('请先建立知识库 ♡','warn');return;}
-  const log=document.getElementById('chatLog');
-  const ub=document.createElement('div');ub.className='chat-bubble user';ub.textContent=q;log.appendChild(ub);
-  document.getElementById('questionInput').value='';
-  setTimeout(()=>{
-    const key=Object.keys(mockAnswers).find(k=>q.includes(k))||'default';
-    const bb=document.createElement('div');bb.className='chat-bubble bot';bb.textContent=mockAnswers[key];log.appendChild(bb);
-    log.scrollTop=log.scrollHeight;
-    renderCitations();
-  },500);
-  log.scrollTop=log.scrollHeight;
-});
-
-function renderCitations(){
-  const cl=document.getElementById('citationList');cl.innerHTML='';
-  [{src:'粘贴资料.txt',chunk:1,score:0.92,text:'TCP 三次握手过程：客户端发送 SYN 包…'},{src:'粘贴资料.txt',chunk:3,score:0.78,text:'三次握手的目的：确认双方收发能力正常…'}].forEach(c=>{
-    const d=document.createElement('div');d.className='citation-item';
-    d.innerHTML=`<div class="cite-head">📄 ${c.src} · Chunk ${c.chunk} · score ${c.score}</div>${c.text}`;
-    cl.appendChild(d);
-  });
-}
-
-/* ── SUMMARY ── */
-document.getElementById('summaryBtn').addEventListener('click',()=>{
-  if(!kbBuilt){showNotification('请先建立知识库 ♡','warn');return;}
-  document.getElementById('summaryView').innerHTML=`
-    <h3>📡 网络通信基础</h3><ul><li>TCP/IP 是互联网通信核心协议栈</li><li>IP 负责路由，TCP 负责可靠传输</li></ul>
-    <h3>🤝 TCP 三次握手</h3><ul><li>SYN → SYN-ACK → ACK 完成连接建立</li><li>目的：同步序列号，验证双方通信能力</li></ul>
-    <h3>🌐 应用层协议</h3><ul><li>HTTP（80端口）与 HTTPS（443端口 + TLS）</li><li>DNS 递归查询将域名解析为 IP</li></ul>`;
-});
-
-/* ── QUIZ ── */
-const quizData=[
-  {q:'TCP 三次握手第一步，客户端发送什么？',opts:['FIN','SYN','ACK','RST'],ans:1},
-  {q:'HTTPS 默认运行在哪个端口？',opts:['80','21','443','8080'],ans:2},
-  {q:'DNS 的主要功能是？',opts:['加密数据','域名→IP 解析','路由选择','流量控制'],ans:1},
-  {q:'TCP 三次握手完成后，双方进入什么状态？',opts:['CLOSE_WAIT','SYN-SENT','ESTABLISHED','LISTEN'],ans:2},
-  {q:'TLS 主要用于解决什么问题？',opts:['速度优化','通信加密','内存管理','DNS 缓存'],ans:1},
-];
-document.getElementById('quizBtn').addEventListener('click',()=>{
-  if(!kbBuilt){showNotification('请先建立知识库 ♡','warn');return;}
-  const form=document.getElementById('quizForm');form.innerHTML='';
-  document.getElementById('quizResult').classList.remove('visible');
-  quizData.forEach((q,i)=>{
-    const div=document.createElement('div');div.className='quiz-item';
-    div.innerHTML=`<div class="quiz-q">Q${i+1}. ${q.q}</div>
-      <div class="quiz-options">${q.opts.map((o,oi)=>`
-        <label class="quiz-option">
-          <input type="radio" name="q${i}" value="${oi}"> ${o}
-        </label>`).join('')}
-      </div>`;
-    form.appendChild(div);
-  });
-  const sb=document.createElement('button');sb.type='button';sb.className='primary-button';sb.textContent='✦ 提交答案';sb.style.marginTop='14px';
-  sb.addEventListener('click',()=>{
-    let score=0;
-    quizData.forEach((q,i)=>{
-      const sel=form.querySelector(`input[name="q${i}"]:checked`);
-      if(sel&&+sel.value===q.ans)score++;
-    });
-    const r=document.getElementById('quizResult');
-    r.textContent=`🌸 答对 ${score} / ${quizData.length} 题！${score===5?'满分！太厉害了 ✨':score>=3?'不错哦，继续加油～':'多复习几遍再来挑战吧 ♡'}`;
-    r.classList.add('visible');
-  });
-  form.appendChild(sb);
-});
-
-/* ── PLAN ── */
-document.getElementById('planBtn').addEventListener('click',()=>{
-  if(!kbBuilt){showNotification('请先建立知识库 ♡','warn');return;}
-  const days=+document.getElementById('daysInput').value||5;
-  const goal=document.getElementById('goalInput').value||'期末复习';
-  const topics=[['TCP/IP 基础','三次握手原理'],['HTTP 与 HTTPS','TLS 加密机制'],['DNS 解析','域名查询流程'],['应用层协议对比','端口速查'],['综合复习','模拟题练习']];
-  const view=document.getElementById('planView');view.innerHTML='';
-  for(let d=0;d<days;d++){
-    const t=topics[d%topics.length];
-    const card=document.createElement('div');card.className='plan-day';
-    card.innerHTML=`<div class="plan-day-head">Day ${d+1} · ${goal}</div>
-      <ul>${t.map(i=>`<li>${i}</li>`).join('')}</ul>`;
-    view.appendChild(card);
-  }
-});
-
-/* ── EVAL ── */
-document.getElementById('evalBtn').addEventListener('click',()=>{
-  if(!kbBuilt){showNotification('请先建立知识库 ♡','warn');return;}
-  const metrics=[
-    {label:'忠实度',val:'0.91'},{label:'答案相关',val:'0.88'},
-    {label:'上下文相关',val:'0.85'},{label:'引用覆盖',val:'0.93'},
-  ];
-  const v=document.getElementById('metricsView');v.innerHTML='';
-  metrics.forEach(m=>{
-    const d=document.createElement('div');d.className='metric-card';
-    d.innerHTML=`<div class="m-label">${m.label}</div><div class="m-val">${m.val}</div>`;
-    v.appendChild(d);
-  });
-  showNotification('评测完成，平均分 0.89 ✦');
-});
-
-/* ── CHECK API ── */
-const apiModeToggle=document.getElementById('apiModeToggle');
-const apiMessage=document.getElementById('apiMessage');
-const apiStatus=document.getElementById('apiStatus');
-
-function setApiState(message,type='muted'){
-  apiMessage.textContent=message;
-  apiMessage.className=type==='ok'?'api-ok':type==='error'?'api-error':'';
-}
-
-function setApiBadge(enabled){
-  apiStatus.textContent=enabled?'Django API':'本地模拟';
-  apiStatus.classList.toggle('muted',!enabled);
-}
-
-async function checkDjangoApi(){
-  const baseUrl=document.getElementById('apiBaseUrl').value.trim()||'http://127.0.0.1:5000';
-  if(!apiModeToggle.checked){
-    setApiBadge(false);
-    setApiState('请先开启 Django API 模式，再检测真实后端。','muted');
-    return;
-  }
-
-  setApiBadge(true);
-  setApiState('⏳ 正在检测 Django 后端…','muted');
-
-  try{
-    const response=await fetch(`${baseUrl.replace(/\/+$/,'')}/api/health`,{
-      headers:{'Accept':'application/json'}
-    });
-    if(!response.ok){
-      throw new Error(`HTTP ${response.status}`);
-    }
-    const health=await response.json();
-    setApiState(`Django 后端可用：${health.engine||'API online'}`,'ok');
-  }catch(error){
-    setApiBadge(false);
-    setApiState(`Django 后端连接失败：${error.message}`,'error');
-  }
-}
-
-apiModeToggle.addEventListener('change',()=>{
-  if(apiModeToggle.checked){
-    checkDjangoApi();
-  }else{
-    setApiBadge(false);
-    setApiState('已切回本地模拟模式。','muted');
-  }
-});
-
-document.getElementById('checkApiBtn').addEventListener('click',checkDjangoApi);
-
-/* ── NOTIFICATION ── */
-function showNotification(msg,type='info'){
-  const n=document.createElement('div');
-  n.style.cssText=`position:fixed;bottom:28px;right:28px;z-index:9999;padding:12px 20px;
-    border-radius:16px;font-family:var(--font);font-size:14px;font-weight:700;
-    box-shadow:0 6px 24px rgba(200,80,160,.25);animation:slideIn .3s ease;
-    background:${type==='warn'?'var(--gold-light)':'linear-gradient(135deg,var(--pink-light),var(--lavender-light))'};
-    color:${type==='warn'?'#7A4F00':'var(--lavender-deep)'};
-    border:1px solid ${type==='warn'?'rgba(255,204,92,.5)':'rgba(176,138,232,.4)'};`;
-  n.textContent=msg;
-  const style=document.createElement('style');
-  style.textContent='@keyframes slideIn{from{transform:translateY(20px);opacity:0}to{transform:translateY(0);opacity:1}}';
-  document.head.appendChild(style);
-  document.body.appendChild(n);
-  setTimeout(()=>n.remove(),3000);
-}
-</script>
+    <script type="module" src="src/app.js"></script>
 </body>
 </html>

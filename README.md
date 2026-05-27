@@ -4,7 +4,7 @@
 
 ## 功能
 
-- 上传或粘贴 TXT / Markdown 资料
+- 上传或粘贴 TXT / Markdown / MDX 资料
 - 自动切分 chunk 并建立本地关键词检索索引
 - 基于资料问答，展示引用来源和检索片段
 - 生成结构化总结、核心知识点、可能考点
@@ -38,9 +38,9 @@ KnowBook/
 └─ README.md
 ```
 
-## 可选 Django / RAGFlow 风格 API
+## 可选 Django / RAGFlow API
 
-前端默认用浏览器本地逻辑模拟 RAG。若要展示后端架构，可以启动 Django mock API：
+前端默认用浏览器本地逻辑模拟 RAG。若要展示后端架构，可以启动 Django API：
 
 ```bash
 cd backend
@@ -55,6 +55,26 @@ python manage.py runserver 127.0.0.1:5000
 - 针对性练习批改会请求 `POST /api/practice/grade`
 - 后端不可用时，前端会自动退回本地模拟模式
 
+如果要连接真实 RAGFlow，在启动 Django 前设置环境变量：
+
+```powershell
+cd C:\PROJECT\KnowBook
+
+$env:RAGFLOW_BASE_URL="http://127.0.0.1:9380"
+$env:RAGFLOW_API_KEY="你的 RAGFlow API Key"
+$env:RAGFLOW_DATASET_ID="你的 Dataset ID"
+$env:RAGFLOW_CHAT_ID="你的 Chat ID"
+
+npm run api
+```
+
+现在也可以直接把这些变量写进 `backend/.env`，后端启动时会自动读取；终端里手动设置的同名环境变量仍然优先。可参考 `backend/.env.example` 或仓库中的 `backend/.env` 模板。配置完整时：
+
+- `POST /api/ingest` 会把前端资料上传到 RAGFlow dataset，并请求 RAGFlow 开始解析
+- `POST /api/ask` 会调用 RAGFlow Chat Completions，并把回答和引用转成前端需要的格式
+- 图谱路径和针对性练习仍由 KnowBook 后端补齐，前端接口不需要改
+- 未配置 RAGFlow 环境变量时，会自动使用本地 mock，方便离线演示
+
 API:
 
 - `GET /api/health`
@@ -63,7 +83,49 @@ API:
 - `POST /api/ask`
 - `POST /api/practice/grade`
 
-这个后端模拟 RAGFlow 的资料解析、GraphRAG JSON、问答引用、路径高亮和针对性练习流程，方便后续替换为真实 RAGFlow 服务。
+真实 RAGFlow HTTP API 使用：
+
+- `POST /api/v1/datasets/{dataset_id}/documents`
+- `POST /api/v1/datasets/{dataset_id}/chunks`
+- `POST /api/v1/chats_openai/{chat_id}/chat/completions`
+
+KnowBook 的 Django 后端会作为代理层保存 API Key，前端不会直接访问 RAGFlow。
+
+## 可选大模型回答
+
+如果暂时不接 RAGFlow，也可以给本地 RAG 检索结果接一个 OpenAI-compatible 大模型。配置后，`POST /api/ask` 会先检索课程片段，再把片段交给大模型生成自然回答，而不是使用模板回答。
+
+```powershell
+cd C:\PROJECT\KnowBook
+
+$env:LLM_BASE_URL="https://api.openai.com/v1"
+$env:LLM_API_KEY="你的大模型 API Key"
+$env:LLM_MODEL="你的模型名"
+
+npm run api
+```
+
+如果不想每次重新输入，直接编辑：
+
+```text
+C:\PROJECT\KnowBook\backend\.env
+```
+
+填写好后重新运行 `npm run api` 即可。
+
+兼容本地模型网关、OneAPI、OpenAI-compatible 服务。也可以使用：
+
+```powershell
+$env:OPENAI_BASE_URL="https://api.openai.com/v1"
+$env:OPENAI_API_KEY="你的 API Key"
+$env:OPENAI_MODEL="你的模型名"
+```
+
+优先级：
+
+1. 配置 RAGFlow 时，问答走 RAGFlow Chat Completions
+2. 未配置 RAGFlow 但配置 LLM 时，问答走本地检索 + 大模型生成
+3. 都未配置时，保留本地离线演示回答
 
 ## 测试
 
