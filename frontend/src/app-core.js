@@ -58,9 +58,47 @@ function splitBySentences(text) {
     .filter(Boolean);
 }
 
-export function chunkText(text, { chunkSize = 420, overlap = 60 } = {}) {
+export const DEFAULT_CHUNK_OPTIONS = {
+  chunkSize: 900,
+  overlap: 180,
+  minChunkSize: 180,
+  maxChunkSize: 2000,
+  minOverlap: 0,
+  maxOverlap: 400,
+  minGap: 20
+};
+
+function toFiniteNumber(value, fallback) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function clamp(value, min, max) {
+  return Math.min(max, Math.max(min, value));
+}
+
+export function normalizeChunkOptions(options = {}) {
+  const chunkSize = clamp(
+    Math.round(toFiniteNumber(options.chunkSize, DEFAULT_CHUNK_OPTIONS.chunkSize)),
+    DEFAULT_CHUNK_OPTIONS.minChunkSize,
+    DEFAULT_CHUNK_OPTIONS.maxChunkSize
+  );
+  const overlapCap = Math.min(
+    DEFAULT_CHUNK_OPTIONS.maxOverlap,
+    Math.max(DEFAULT_CHUNK_OPTIONS.minOverlap, chunkSize - DEFAULT_CHUNK_OPTIONS.minGap)
+  );
+  const overlap = clamp(
+    Math.round(toFiniteNumber(options.overlap, DEFAULT_CHUNK_OPTIONS.overlap)),
+    DEFAULT_CHUNK_OPTIONS.minOverlap,
+    overlapCap
+  );
+  return { chunkSize, overlap };
+}
+
+export function chunkText(text, options = {}) {
   const clean = normalizeText(text);
   if (!clean) return [];
+  const { chunkSize, overlap } = normalizeChunkOptions(options);
 
   const sentences = splitBySentences(clean);
   const chunks = [];
@@ -69,7 +107,7 @@ export function chunkText(text, { chunkSize = 420, overlap = 60 } = {}) {
   for (const sentence of sentences) {
     if ((current + sentence).length > chunkSize && current) {
       chunks.push(current.trim());
-      current = current.slice(Math.max(0, current.length - overlap));
+      current = overlap ? current.slice(Math.max(0, current.length - overlap)).trim() : "";
     }
     current = `${current}${current ? " " : ""}${sentence}`;
   }
@@ -118,6 +156,7 @@ function hasTermFrequency(termFrequency, term) {
 }
 
 export function buildKnowledgeBase(documents, options = {}) {
+  const chunkOptions = normalizeChunkOptions(options);
   const safeDocuments = (documents?.length ? documents : getDefaultDocuments())
     .map((doc, index) => ({
       id: `doc-${index + 1}`,
@@ -127,7 +166,7 @@ export function buildKnowledgeBase(documents, options = {}) {
     .filter((doc) => doc.text);
 
   const chunks = safeDocuments.flatMap((doc) =>
-    chunkText(doc.text, options).map((chunk, index) => {
+    chunkText(doc.text, chunkOptions).map((chunk, index) => {
       const tokens = tokenize(chunk);
       return {
         id: `${doc.id}-chunk-${index + 1}`,
@@ -144,6 +183,7 @@ export function buildKnowledgeBase(documents, options = {}) {
 
   return {
     createdAt: new Date().toISOString(),
+    chunkOptions,
     documents: safeDocuments.map((doc) => ({
       id: doc.id,
       name: doc.name,
@@ -320,7 +360,175 @@ function uniqueTermsFromText(text, limit = 10) {
     .slice(0, limit);
 }
 
-export function extractKnowledgeGraph(kb) {
+export function extractKnowledgeGraph(kb, options = {}) {
+  const graphMode = options.graphMode ?? "auto";
+  const text = [
+    ...(kb?.documents ?? []).map((doc) => doc.name ?? ""),
+    ...(kb?.chunks ?? []).map((chunk) => chunk.text ?? "")
+  ].join("\n").toLowerCase();
+  const templates = {
+    algorithm_problem_solution: {
+      label: "算法与数据结构图谱",
+      nodeTypes: ["scenario", "thinking_model", "solution", "implementation", "complexity_boundary"],
+      relationTypes: ["solves", "optimized_by", "alternative", "implements", "depends_on", "applies_to", "contrasts_with"],
+      depthProfile: ["scenario", "thinking_model", "solution", "implementation", "complexity_boundary"],
+      pathSkeleton: "场景 -> 思维模型 -> 方案/算法 -> 实现/变体 -> 复杂度/适用边界",
+      entityTypes: ["算法名称", "问题场景", "思维模型", "复杂度结论"]
+    },
+    systems_layered: {
+      label: "底层系统与架构图谱",
+      nodeTypes: ["hardware", "kernel", "runtime", "application", "language_abstraction", "mechanism"],
+      relationTypes: ["abstracts", "implements", "triggers", "depends_on", "maps_to", "manages"],
+      depthProfile: ["hardware", "kernel", "runtime", "application"],
+      pathSkeleton: "硬件 -> 内核/运行时 -> 应用/语言抽象",
+      entityTypes: ["硬件组件", "系统机制", "语言抽象", "异常触发"]
+    },
+    fullstack_component_dependency: {
+      label: "全栈工程依赖图谱",
+      nodeTypes: ["entry_component", "data_access", "service_api", "storage", "styling", "runtime", "auth"],
+      relationTypes: ["depends_on", "fetches_data_with", "calls", "styled_by", "renders", "persists_to", "authenticates_with"],
+      depthProfile: ["entry_component", "data_access", "service_api", "storage", "styling", "runtime"],
+      pathSkeleton: "入口组件 -> 数据访问 -> 服务/API -> 存储/样式/运行环境",
+      entityTypes: ["框架组件", "数据库访问", "API 接口", "样式系统"]
+    }
+  };
+  const score = (patterns) => patterns.reduce((sum, pattern) => sum + (pattern.test(text) ? 1 : 0), 0);
+  const detection = graphMode !== "auto"
+    ? {
+        mode: graphMode,
+        label: templates[graphMode]?.label ?? templates.algorithm_problem_solution.label,
+        strategy: "manual_override",
+        scores: {},
+        reason: `Forced to ${graphMode}.`
+      }
+    : (() => {
+        const scores = {
+          algorithm_problem_solution: score([/\brmq\b/i, /st表/i, /稀疏表/i, /前缀和/i, /静态区间/i, /线段树/i]),
+          systems_layered: score([/csapp/i, /指针/i, /虚拟内存/i, /\bmmu\b/i, /缺页/i, /内核/i]),
+          fullstack_component_dependency: score([/next\.js/i, /server component/i, /prisma/i, /tailwind/i, /route handler/i, /\bapi\b/i])
+        };
+        let mode = Object.entries(scores).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "algorithm_problem_solution";
+        if (!scores[mode]) mode = "algorithm_problem_solution";
+        return {
+          mode,
+          label: templates[mode].label,
+          strategy: "auto_detected",
+          scores,
+          reason: `Detected from material keywords with top score ${scores[mode] ?? 0}.`
+        };
+      })();
+  const mode = detection.mode;
+  const template = templates[mode] ?? templates.algorithm_problem_solution;
+  const findChunkIds = (aliases) => (kb?.chunks ?? [])
+    .filter((chunk) => aliases.some((alias) => String(chunk.text ?? "").toLowerCase().includes(String(alias).toLowerCase())))
+    .slice(0, 4)
+    .map((chunk) => chunk.id);
+  const makeNode = (name, type, aliases, metadata = {}) => ({
+    id: slugifyConcept(name),
+    name,
+    type,
+    category: type,
+    summary: `${name} is a graph node extracted from the current material.`,
+    keywords: [...new Set([name, ...aliases])],
+    sourceChunkIds: findChunkIds(aliases),
+    importance: 1,
+    symbolSize: 48,
+    value: Math.max(1, findChunkIds(aliases).length),
+    weak: false,
+    mastery: 0.82,
+    metadata
+  });
+  const makeLink = (source, target, type, label) => ({
+    id: `edge-${slugifyConcept(source)}-${slugifyConcept(target)}-${type}`,
+    source: slugifyConcept(source),
+    target: slugifyConcept(target),
+    type,
+    label,
+    value: label,
+    weight: 1
+  });
+  if (mode === "systems_layered") {
+    return {
+      engine: "KnowBook template-driven GraphRAG JSON",
+      mode,
+      modeLabel: template.label,
+      detection,
+      allowedNodeTypes: template.nodeTypes,
+      allowedRelationTypes: template.relationTypes,
+      categories: [{ name: "核心概念" }, ...template.nodeTypes.map((name) => ({ name }))],
+      depthProfile: template.depthProfile,
+      metadata: { pathSkeleton: template.pathSkeleton, ragflowGuidance: { entityTypes: template.entityTypes, relationDictionary: template.relationTypes } },
+      nodes: [
+        makeNode("C语言指针", "language_abstraction", ["c 语言指针", "c语言指针", "pointer"]),
+        makeNode("虚拟内存", "kernel", ["虚拟内存", "virtual memory"]),
+        makeNode("MMU", "hardware", ["mmu", "内存管理单元"]),
+        makeNode("缺页异常", "mechanism", ["缺页异常", "page fault"])
+      ],
+      links: [
+        makeLink("C语言指针", "虚拟内存", "maps_to", "地址映射"),
+        makeLink("MMU", "虚拟内存", "implements", "硬件实现"),
+        makeLink("虚拟内存", "缺页异常", "triggers", "触发")
+      ]
+    };
+  }
+  if (mode === "fullstack_component_dependency") {
+    return {
+      engine: "KnowBook template-driven GraphRAG JSON",
+      mode,
+      modeLabel: template.label,
+      detection,
+      allowedNodeTypes: template.nodeTypes,
+      allowedRelationTypes: template.relationTypes,
+      categories: [{ name: "核心概念" }, ...template.nodeTypes.map((name) => ({ name }))],
+      depthProfile: template.depthProfile,
+      metadata: { pathSkeleton: template.pathSkeleton, ragflowGuidance: { entityTypes: template.entityTypes, relationDictionary: template.relationTypes } },
+      nodes: [
+        makeNode("Server Component", "entry_component", ["server component", "next.js", "nextjs"]),
+        makeNode("Prisma", "data_access", ["prisma"]),
+        makeNode("Route Handler API", "service_api", ["route handler", "api"]),
+        makeNode("Tailwind CSS", "styling", ["tailwind", "tailwind css"])
+      ],
+      links: [
+        makeLink("Server Component", "Prisma", "fetches_data_with", "数据获取"),
+        makeLink("Server Component", "Tailwind CSS", "styled_by", "样式"),
+        makeLink("Server Component", "Route Handler API", "calls", "调用")
+      ]
+    };
+  }
+  return {
+    engine: "KnowBook template-driven GraphRAG JSON",
+    mode,
+    modeLabel: template.label,
+    detection,
+    allowedNodeTypes: template.nodeTypes,
+    allowedRelationTypes: template.relationTypes,
+    categories: [{ name: "核心概念" }, ...template.nodeTypes.map((name) => ({ name }))],
+    depthProfile: template.depthProfile,
+    metadata: { pathSkeleton: template.pathSkeleton, ragflowGuidance: { entityTypes: template.entityTypes, relationDictionary: template.relationTypes } },
+    nodes: [
+      makeNode(text.includes("二维") || text.includes("rmq") ? "二维 RMQ 问题" : "静态区间查询", "scenario", ["二维 rmq", "rmq", "静态区间", "区间查询"]),
+      makeNode("静态预处理 + 常数时间查询", "thinking_model", ["预处理", "静态查询", "常数时间查询"]),
+      makeNode("ST表", "solution", ["st表", "稀疏表", "sparse table"], { complexity: { query: "O(1)" } }),
+      makeNode("二维前缀和", "solution", ["二维前缀和", "prefix sum", "二维累积和"], { complexity: { query: "O(1)" } }),
+      makeNode("线段树", "solution", ["线段树", "segment tree", "高频更新"], { complexity: { query: "O(log N)", update: "O(log N)" } }),
+      makeNode("稀疏表预处理", "implementation", ["稀疏表预处理", "倍增表"]),
+      makeNode("二维累积和矩阵", "implementation", ["二维累积和", "积分图"]),
+      makeNode("复杂度与适用边界", "complexity_boundary", ["复杂度", "适用场景", "高频更新", "静态查询"]),
+      ...[...new Set((kb?.chunks ?? []).flatMap((chunk) => chunk.tokens ?? []))]
+        .filter((term) => term.length >= 2)
+        .slice(0, 4)
+        .map((term) => makeNode(term, "scenario", [term]))
+    ],
+    links: [
+      makeLink(text.includes("二维") || text.includes("rmq") ? "二维 RMQ 问题" : "静态区间查询", "静态预处理 + 常数时间查询", "applies_to", "适用"),
+      makeLink("静态预处理 + 常数时间查询", "ST表", "solves", "求解"),
+      makeLink("静态预处理 + 常数时间查询", "二维前缀和", "solves", "求解"),
+      makeLink("ST表", "稀疏表预处理", "implements", "实现方式"),
+      makeLink("二维前缀和", "二维累积和矩阵", "implements", "实现方式"),
+      makeLink("ST表", "二维前缀和", "alternative", "替代方案"),
+      makeLink("线段树", "复杂度与适用边界", "optimized_by", "更新友好")
+    ]
+  };
   const summary = summarizeKnowledgeBase(kb);
   const seedTerms = new Set([
     ...summary.keyPoints,

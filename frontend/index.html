@@ -7,6 +7,8 @@
 <link rel="icon" href="data:,">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 :root{
@@ -250,12 +252,12 @@ body::after{
 /* ── FIELDS ── */
 .field{display:flex;flex-direction:column;gap:5px;margin-bottom:14px}
 .field span{font-size:12px;font-weight:700;color:var(--text-muted);text-transform:uppercase;letter-spacing:.5px}
-.field textarea,.field input[type=text],.field input[type=url]{
+.field textarea,.field input[type=text],.field input[type=url],.field select{
   padding:10px 14px;border-radius:var(--r-md);border:1.5px solid var(--border);
   font-family:var(--font);font-size:14px;color:var(--text-body);background:var(--cream2);
   resize:vertical;transition:border-color .15s;
 }
-.field textarea:focus,.field input:focus{outline:none;border-color:var(--pink);background:var(--white)}
+.field textarea:focus,.field input:focus,.field select:focus{outline:none;border-color:var(--pink);background:var(--white)}
 .field.compact{flex-direction:row;align-items:center;gap:10px}
 .field.compact span{white-space:nowrap;min-width:32px}
 .field.compact input,.field.compact select{
@@ -339,7 +341,53 @@ body::after{
 
 /* ── GRAPH ── */
 .graph-layout{display:grid;grid-template-columns:1.6fr 1fr;gap:20px}
-.graph-chart{width:100%;height:460px;border-radius:var(--r-lg);background:var(--cream2);border:1px solid var(--border);overflow:hidden}
+.learning-route-view{display:flex;flex-direction:column;gap:14px;margin-bottom:16px}
+.route-step{
+  padding:18px;border-radius:var(--r-lg);border:1px solid var(--border);
+  background:linear-gradient(180deg,var(--white),var(--cream2));
+  box-shadow:var(--shadow-card);
+}
+.route-step-header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px;flex-wrap:wrap}
+.route-step-badge{
+  padding:5px 12px;border-radius:999px;background:var(--lavender-light);
+  color:var(--lavender-deep);font-size:11px;font-weight:900;letter-spacing:.4px;text-transform:uppercase;
+}
+.route-step-title{font-size:18px;font-weight:900;color:var(--text-head)}
+.route-step-subtitle{font-size:13px;color:var(--text-muted);margin-bottom:10px}
+.route-step-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:12px 0}
+.route-step-card{
+  padding:12px;border-radius:var(--r-md);background:var(--white);border:1px solid var(--border);
+}
+.route-step-card strong{display:block;font-size:12px;color:var(--lavender-deep);margin-bottom:5px}
+.route-step-card span{font-size:13px;color:var(--text-body)}
+.route-step-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px}
+.route-node-button,.route-branch-button{
+  padding:9px 14px;border-radius:var(--r-md);border:1px solid rgba(176,138,232,.45);
+  background:var(--white);color:var(--lavender-deep);font-family:var(--font);
+  font-size:13px;font-weight:800;cursor:pointer;transition:all .15s;
+}
+.route-node-button:hover,.route-branch-button:hover{background:var(--lavender-light);border-color:var(--lavender)}
+.route-branches{margin-top:14px;display:grid;gap:10px}
+.route-branch{
+  padding:14px;border-radius:var(--r-md);background:var(--cream2);border:1px solid var(--border);
+}
+.route-branch-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:6px;flex-wrap:wrap}
+.route-branch-head strong{font-size:14px;color:var(--text-head)}
+.route-branch-tag{
+  padding:4px 10px;border-radius:999px;background:var(--gold-light);
+  color:#8B6000;font-size:11px;font-weight:800;
+}
+.route-empty{
+  padding:18px;border-radius:var(--r-lg);background:var(--cream2);border:1px dashed var(--border-strong);
+  color:var(--text-muted);font-size:13px;
+}
+.graph-debug{
+  border:1px solid var(--border);border-radius:var(--r-lg);padding:14px;background:var(--cream2);
+}
+.graph-debug-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap}
+.graph-debug-head strong{font-size:13px;color:var(--text-head)}
+.graph-debug-head span{font-size:12px;color:var(--text-muted)}
+.graph-chart{width:100%;height:300px;border-radius:var(--r-lg);background:var(--white);border:1px solid var(--border);overflow:hidden}
 .graph-json{
   display:none;font-size:11px;background:var(--text-head);color:#D4AAFF;
   padding:16px;border-radius:var(--r-md);margin-top:12px;overflow:auto;max-height:200px;
@@ -349,6 +397,13 @@ body::after{
   border:1px solid rgba(176,138,232,.3);font-size:13px;color:var(--lavender-deep);
   margin-bottom:14px;min-height:44px;font-weight:600;
 }
+.node-explanation{
+  padding:14px;border-radius:var(--r-md);background:var(--white);border:1px solid var(--border);
+  box-shadow:var(--shadow-card);font-size:13px;color:var(--text-body);line-height:1.7;margin-bottom:14px;
+}
+.node-explanation h3{font-size:15px;color:var(--text-head);margin-bottom:8px}
+.node-explanation strong{color:var(--lavender-deep)}
+.node-explanation ul{padding-left:18px;margin-top:6px;display:flex;flex-direction:column;gap:3px}
 .tutor-card{
   padding:14px;border-radius:var(--r-md);background:var(--cream2);border:1px solid var(--border);
   margin-bottom:14px;
@@ -372,6 +427,20 @@ body::after{
   border-bottom-left-radius:4px;box-shadow:var(--shadow-card);
 }
 .chat-bubble.bot::before{content:'✦ KnowBook ';color:var(--pink);font-size:11px;font-weight:700;display:block;margin-bottom:4px}
+.chat-bubble.bot.rich{width:100%;max-width:none;padding:16px 18px}
+.chat-bubble.bot.rich h1{font-size:20px;font-weight:900;color:var(--text-head);margin:0 0 10px}
+.chat-bubble.bot.rich h2{font-size:17px;font-weight:800;color:var(--lavender-deep);margin:16px 0 8px}
+.chat-bubble.bot.rich h3{font-size:15px;font-weight:800;color:var(--lavender-deep);margin:14px 0 6px}
+.chat-bubble.bot.rich h1:first-child,.chat-bubble.bot.rich h2:first-child,.chat-bubble.bot.rich h3:first-child{margin-top:0}
+.chat-bubble.bot.rich p{margin:0 0 8px}
+.chat-bubble.bot.rich ul,.chat-bubble.bot.rich ol{padding-left:18px;display:flex;flex-direction:column;gap:4px;margin:0 0 8px}
+.chat-bubble.bot.rich code{padding:1px 6px;border-radius:8px;background:var(--cream2);font-size:12px}
+.chat-bubble.bot.rich .math-inline,.summary-view .math-inline{display:inline-block;padding:0 2px}
+.chat-bubble.bot.rich .math-block,.summary-view .math-block{
+  margin:10px 0;padding:12px 14px;border-radius:var(--r-md);
+  background:var(--cream2);border:1px solid var(--border);overflow-x:auto;
+  font-family:'Times New Roman',serif;
+}
 .question-form{display:flex;gap:10px;margin-top:14px}
 .question-form input{
   flex:1;padding:10px 16px;border-radius:var(--r-md);
@@ -388,9 +457,11 @@ body::after{
 
 /* ── SUMMARY / QUIZ ── */
 .summary-view{font-size:14px;color:var(--text-body);line-height:1.8}
+.summary-view h1{font-size:22px;font-weight:900;color:var(--text-head);margin:0 0 12px}
+.summary-view h2{font-size:17px;font-weight:800;color:var(--lavender-deep);margin:18px 0 8px}
 .summary-view h3{font-size:15px;font-weight:800;color:var(--text-head);margin:16px 0 6px}
-.summary-view h3:first-child{margin-top:0}
-.summary-view ul{padding-left:18px;display:flex;flex-direction:column;gap:4px}
+.summary-view h1:first-child,.summary-view h2:first-child,.summary-view h3:first-child{margin-top:0}
+.summary-view ul,.summary-view ol{padding-left:18px;display:flex;flex-direction:column;gap:4px}
 .quiz-list{display:flex;flex-direction:column;gap:14px;margin-bottom:12px}
 .quiz-item{border:1px solid var(--border);border-radius:var(--r-md);overflow:hidden}
 .quiz-q{padding:12px 14px;background:var(--lavender-light);font-size:13px;font-weight:700;color:var(--lavender-deep)}
@@ -546,10 +617,10 @@ body::after{
               <p class="eyebrow">Step 1</p>
               <h2>上传或粘贴资料</h2>
             </div>
-            <span class="tag">TXT / MD / 粘贴文本</span>
+            <span class="tag">TXT / Markdown / MDX / 粘贴文本</span>
           </div>
           <label class="file-drop">
-            <input id="fileInput" type="file" multiple accept=".txt,.md,.markdown,.csv,.json,.pdf" />
+            <input id="fileInput" type="file" multiple accept=".txt,.md,.markdown,.mdx,.csv,.json,.pdf" />
             <span>🌸 选择资料文件</span>
             <small>PDF 在静态 Demo 中会作为文本尝试读取；真实版可接入 pdf parser。</small>
           </label>
@@ -559,14 +630,23 @@ body::after{
           </label>
           <div class="control-row">
             <label class="range-field">
-              <span>Chunk 大小 <b id="chunkSizeValue">420</b></span>
-              <input id="chunkSize" type="range" min="180" max="780" step="60" value="420" />
+              <span>Chunk 大小 <b id="chunkSizeValue">900</b></span>
+              <input id="chunkSize" type="range" min="180" max="2000" step="20" value="900" />
             </label>
             <label class="range-field">
-              <span>重叠长度 <b id="overlapValue">60</b></span>
-              <input id="overlap" type="range" min="0" max="180" step="30" value="60" />
+              <span>重叠长度 <b id="overlapValue">180</b></span>
+              <input id="overlap" type="range" min="0" max="400" step="20" value="180" />
             </label>
           </div>
+          <label class="field">
+            <span>图谱模式</span>
+            <select id="graphMode">
+              <option value="auto">自动识别（推荐）</option>
+              <option value="algorithm_problem_solution">算法与数据结构图谱</option>
+              <option value="systems_layered">底层系统与架构图谱</option>
+              <option value="fullstack_component_dependency">全栈工程依赖图谱</option>
+            </select>
+          </label>
           <div class="button-row">
             <button id="buildKbBtn" class="primary-button">✨ 建立知识库</button>
             <button id="clearBtn" class="ghost-button">清空</button>
@@ -609,14 +689,21 @@ body::after{
           <div class="panel-heading">
             <div>
               <p class="eyebrow">GraphRAG</p>
-              <h2>RAGFlow 风格知识图谱</h2>
+              <h2>学习路线图谱</h2>
             </div>
             <div class="button-row">
               <button id="graphBtn" class="secondary-button">🔄 刷新图谱</button>
               <button id="jsonBtn" class="ghost-button">查看 JSON</button>
             </div>
           </div>
-          <div id="graphChart" class="graph-chart" role="img" aria-label="知识图谱可视化"></div>
+          <div id="learningRouteView" class="learning-route-view"></div>
+          <div class="graph-debug">
+            <div class="graph-debug-head">
+              <strong>关系调试视图</strong>
+              <span>关系图保留为次级查看，不再承担主学习导航。</span>
+            </div>
+            <div id="graphChart" class="graph-chart" role="img" aria-label="知识图谱关系调试视图"></div>
+          </div>
           <pre id="graphJson" class="graph-json"></pre>
         </section>
 
@@ -628,6 +715,10 @@ body::after{
             </div>
           </div>
           <div id="pathInsight" class="path-insight">🌟 请先建立知识库，再刷新图谱。</div>
+          <div id="graphExplanation" class="node-explanation">
+            <h3>点击学习步骤查看讲解</h3>
+            <p>建立知识库并刷新图谱后，点击任意主线步骤或分支卡片即可调用后端大模型生成讲解。</p>
+          </div>
           <div class="tutor-card">
             <strong>当前智能体动作</strong>
             <ol>
@@ -789,8 +880,25 @@ document.querySelectorAll('.nav-button').forEach(btn=>{
 });
 
 /* ── RANGE DISPLAY ── */
-document.getElementById('chunkSize').addEventListener('input',e=>document.getElementById('chunkSizeValue').textContent=e.target.value);
-document.getElementById('overlap').addEventListener('input',e=>document.getElementById('overlapValue').textContent=e.target.value);
+const CHUNK_DEFAULTS={chunkSize:900,overlap:180,minChunkSize:180,maxChunkSize:2000,minOverlap:0,maxOverlap:400,minGap:20};
+function clamp(value,min,max){return Math.min(max,Math.max(min,value));}
+function normalizeChunkOptions(size,overlap){
+  const safeSize=clamp(Number(size)||CHUNK_DEFAULTS.chunkSize,CHUNK_DEFAULTS.minChunkSize,CHUNK_DEFAULTS.maxChunkSize);
+  const overlapCap=Math.min(CHUNK_DEFAULTS.maxOverlap,Math.max(CHUNK_DEFAULTS.minOverlap,safeSize-CHUNK_DEFAULTS.minGap));
+  const safeOverlap=clamp(Number(overlap)||0,CHUNK_DEFAULTS.minOverlap,overlapCap);
+  return {chunkSize:safeSize,overlap:safeOverlap};
+}
+function syncChunkControls(size=document.getElementById('chunkSize').value,overlap=document.getElementById('overlap').value){
+  const normalized=normalizeChunkOptions(size,overlap);
+  document.getElementById('chunkSize').value=normalized.chunkSize;
+  document.getElementById('overlap').value=normalized.overlap;
+  document.getElementById('chunkSizeValue').textContent=normalized.chunkSize;
+  document.getElementById('overlapValue').textContent=normalized.overlap;
+  return normalized;
+}
+document.getElementById('chunkSize').addEventListener('input',e=>syncChunkControls(e.target.value,document.getElementById('overlap').value));
+document.getElementById('overlap').addEventListener('input',e=>syncChunkControls(document.getElementById('chunkSize').value,e.target.value));
+syncChunkControls(CHUNK_DEFAULTS.chunkSize,CHUNK_DEFAULTS.overlap);
 
 /* ── SAMPLE DATA ── */
 const SAMPLE=`TCP/IP 协议栈是互联网通信的基础。\n\nTCP 三次握手过程：\n1. 客户端发送 SYN 包，进入 SYN-SENT 状态。\n2. 服务端收到后回复 SYN-ACK，进入 SYN-RECEIVED。\n3. 客户端发送 ACK，双方进入 ESTABLISHED 状态。\n\n三次握手的目的：\n- 确认双方收发能力正常\n- 同步双方的初始序列号（ISN）\n- 防止已失效的连接请求报文再次到达服务端\n\nHTTP 是应用层协议，默认运行在 TCP 80 端口；HTTPS 运行在 443 端口并通过 TLS 加密。\n\nDNS（域名系统）将域名解析为 IP 地址，递归查询过程：\n根域名服务器 → 顶级域名服务器 → 权威域名服务器。`;
@@ -802,41 +910,857 @@ document.getElementById('loadSampleBtn').addEventListener('click',()=>{
 
 /* ── BUILD KB ── */
 let kbBuilt=false;
-document.getElementById('buildKbBtn').addEventListener('click',()=>{
+let currentDocuments=[];
+let currentAiPayload=null;
+let currentGraphData=null;
+let currentQuizData=[];
+
+function documentFormat(name){
+  const lower=String(name||'').toLowerCase();
+  if(/\.(md|markdown|mdx)$/.test(lower))return 'Markdown';
+  if(/\.json$/.test(lower))return 'JSON';
+  if(/\.csv$/.test(lower))return 'CSV';
+  if(/\.pdf$/.test(lower))return 'PDF';
+  return 'Text';
+}
+
+function documentMime(name){
+  return documentFormat(name)==='Markdown'?'text/markdown':'text/plain';
+}
+
+async function readImportedDocuments(){
+  const files=[...document.getElementById('fileInput').files];
+  return Promise.all(files.map(async file=>({
+    name:file.name,
+    text:await file.text(),
+    format:documentFormat(file.name),
+    mimeType:documentMime(file.name)
+  })));
+}
+
+function documentsToMarkdown(documents){
+  return documents.map(doc=>`# ${doc.name}\n\n${doc.text}`).join('\n\n---\n\n');
+}
+
+function allDocumentText(){
+  return documentsToMarkdown(currentDocuments);
+}
+
+function allContentText(){
+  return currentDocuments.map(doc=>doc.text).join('\n\n');
+}
+
+function extractDocKeywords(limit=8){
+  const text=allContentText();
+  const stopWords=new Set(['and','or','the','a','an','to','of','in','on','for','with','inside','course']);
+  const latin=(text.match(/[A-Za-z][A-Za-z0-9+#.-]{1,}/g)||[])
+    .map(term=>term.toLowerCase().replace(/^[^a-z0-9]+|[^a-z0-9]+$/g,''))
+    .filter(term=>term.length>2&&!stopWords.has(term)&&!['http','https','markdown','true','false'].includes(term));
+  const chinese=(text.match(/[\u4e00-\u9fa5]{2,}/g)||[])
+    .flatMap(phrase=>phrase.length>8?[phrase.slice(0,8),phrase.slice(0,4)]:[phrase]);
+  const counts=new Map();
+  [...latin,...chinese].forEach(term=>counts.set(term,(counts.get(term)||0)+1));
+  return [...counts.entries()]
+    .sort((a,b)=>b[1]-a[1]||b[0].length-a[0].length)
+    .slice(0,limit)
+    .map(([term])=>term);
+}
+
+function sentenceSnippets(limit=4){
+  return allContentText()
+    .replace(/[#>*`_\-\[\]()]/g,' ')
+    .split(/(?<=[。！？!?；;.\n])/)
+    .map(item=>item.trim())
+    .filter(Boolean)
+    .slice(0,limit);
+}
+
+function relevantSnippets(question,limit=3){
+  const terms=[
+    ...(question.toLowerCase().match(/[a-z0-9+#.-]{2,}/g)||[]),
+    ...(question.match(/[\u4e00-\u9fa5]{2,}/g)||[])
+  ];
+  const snippets=sentenceSnippets(12);
+  const scored=snippets.map((snippet,index)=>({
+    snippet,index,
+    score:terms.reduce((sum,term)=>sum+(snippet.toLowerCase().includes(term.toLowerCase())?1:0),0)
+  }));
+  const picked=scored.filter(item=>item.score>0).sort((a,b)=>b.score-a.score).slice(0,limit);
+  return (picked.length?picked:scored.slice(0,limit)).map(item=>item.snippet).filter(Boolean);
+}
+
+function localCitationsFromDocuments(snippets){
+  return snippets.map((snippet,index)=>({
+    source:currentDocuments[0]?.name||'上传资料',
+    page:1,
+    chunkIndex:index+1,
+    score:0.75,
+    quote:snippet.slice(0,160)
+  }));
+}
+
+function detectLocalGraphMode(){
+  const text=allContentText().toLowerCase();
+  const score=patterns=>patterns.reduce((sum,pattern)=>sum+(pattern.test(text)?1:0),0);
+  const scores={
+    algorithm_problem_solution:score([/\brmq\b/i,/st表/i,/稀疏表/i,/前缀和/i,/静态区间/i,/线段树/i]),
+    systems_layered:score([/csapp/i,/指针/i,/虚拟内存/i,/\bmmu\b/i,/缺页/i,/内核/i]),
+    fullstack_component_dependency:score([/next\.js/i,/server component/i,/prisma/i,/tailwind/i,/route handler/i,/\bapi\b/i])
+  };
+  let mode=Object.entries(scores).sort((a,b)=>b[1]-a[1])[0]?.[0]||'algorithm_problem_solution';
+  if(!scores[mode])mode='algorithm_problem_solution';
+  return {mode,scores};
+}
+
+function buildGraphFromDocuments(){
+  const requestedMode=document.getElementById('graphMode')?.value||'auto';
+  const detection=requestedMode==='auto'
+    ? {...detectLocalGraphMode(),strategy:'auto_detected',reason:'Local mode detected from uploaded material keywords.'}
+    : {mode:requestedMode,scores:{},strategy:'manual_override',reason:`Forced to ${requestedMode}.`};
+  const mode=detection.mode;
+  const templates={
+    algorithm_problem_solution:{
+      label:'算法与数据结构图谱',
+      nodeTypes:['scenario','thinking_model','solution','implementation','complexity_boundary'],
+      relationTypes:['solves','optimized_by','alternative','implements','depends_on','applies_to','contrasts_with'],
+      depthProfile:['scenario','thinking_model','solution','implementation','complexity_boundary'],
+      pathSkeleton:'场景 -> 思维模型 -> 方案/算法 -> 实现/变体 -> 复杂度/适用边界',
+      entityTypes:['算法名称','问题场景','思维模型','复杂度结论']
+    },
+    systems_layered:{
+      label:'底层系统与架构图谱',
+      nodeTypes:['hardware','kernel','runtime','application','language_abstraction','mechanism'],
+      relationTypes:['abstracts','implements','triggers','depends_on','maps_to','manages'],
+      depthProfile:['hardware','kernel','runtime','application'],
+      pathSkeleton:'硬件 -> 内核/运行时 -> 应用/语言抽象',
+      entityTypes:['硬件组件','系统机制','语言抽象','异常触发']
+    },
+    fullstack_component_dependency:{
+      label:'全栈工程依赖图谱',
+      nodeTypes:['entry_component','data_access','service_api','storage','styling','runtime','auth'],
+      relationTypes:['depends_on','fetches_data_with','calls','styled_by','renders','persists_to','authenticates_with'],
+      depthProfile:['entry_component','data_access','service_api','storage','styling','runtime'],
+      pathSkeleton:'入口组件 -> 数据访问 -> 服务/API -> 存储/样式/运行环境',
+      entityTypes:['框架组件','数据库访问','API 接口','样式系统']
+    }
+  };
+  const template=templates[mode]||templates.algorithm_problem_solution;
+  const mkNode=(name,type)=>({id:name,name,type,category:type,symbolSize:46,importance:1,summary:`${name} 是当前本地图谱中的关键节点。`,keywords:[name],sourceChunkIds:[],metadata:{}});
+  const mkLink=(source,target,type,label)=>({id:`edge-${source}-${target}-${type}`,source,target,type,label,value:label,weight:1});
+  let nodes=[];
+  let links=[];
+  if(mode==='systems_layered'){
+    nodes=[mkNode('C语言指针','language_abstraction'),mkNode('虚拟内存','kernel'),mkNode('MMU','hardware'),mkNode('缺页异常','mechanism')];
+    links=[mkLink('C语言指针','虚拟内存','maps_to','地址映射'),mkLink('MMU','虚拟内存','implements','硬件实现'),mkLink('虚拟内存','缺页异常','triggers','触发')];
+  }else if(mode==='fullstack_component_dependency'){
+    nodes=[mkNode('Server Component','entry_component'),mkNode('Prisma','data_access'),mkNode('Route Handler API','service_api'),mkNode('Tailwind CSS','styling')];
+    links=[mkLink('Server Component','Prisma','fetches_data_with','数据获取'),mkLink('Server Component','Tailwind CSS','styled_by','样式'),mkLink('Server Component','Route Handler API','calls','调用')];
+  }else{
+    const scenario=allContentText().toLowerCase().includes('二维')||allContentText().toLowerCase().includes('rmq')?'二维 RMQ 问题':'静态区间查询';
+    nodes=[mkNode(scenario,'scenario'),mkNode('静态预处理 + 常数时间查询','thinking_model'),mkNode('ST表','solution'),mkNode('二维前缀和','solution'),mkNode('线段树','solution'),mkNode('稀疏表预处理','implementation'),mkNode('二维累积和矩阵','implementation'),mkNode('复杂度与适用边界','complexity_boundary')];
+    links=[mkLink(scenario,'静态预处理 + 常数时间查询','applies_to','适用'),mkLink('静态预处理 + 常数时间查询','ST表','solves','求解'),mkLink('静态预处理 + 常数时间查询','二维前缀和','solves','求解'),mkLink('ST表','稀疏表预处理','implements','实现方式'),mkLink('二维前缀和','二维累积和矩阵','implements','实现方式'),mkLink('ST表','二维前缀和','alternative','替代方案'),mkLink('线段树','复杂度与适用边界','optimized_by','更新友好')];
+  }
+  return withLearningRoute({
+    engine:'KnowBook local template-driven GraphRAG JSON',
+    mode,
+    modeLabel:template.label,
+    detection,
+    allowedNodeTypes:template.nodeTypes,
+    allowedRelationTypes:template.relationTypes,
+    categories:template.nodeTypes.map(name=>({name})),
+    depthProfile:template.depthProfile,
+    metadata:{pathSkeleton:template.pathSkeleton,ragflowGuidance:{entityTypes:template.entityTypes,relationDictionary:template.relationTypes}},
+    nodes,
+    links
+  });
+}
+
+function graphNodeMaps(graphData){
+  const nodes=graphData?.nodes||[];
+  return {
+    byId:new Map(nodes.map(node=>[node.id,node])),
+    byName:new Map(nodes.map(node=>[node.name,node]))
+  };
+}
+
+function findGraphNode(graphData, identifier){
+  const maps=graphNodeMaps(graphData);
+  return maps.byId.get(identifier)||maps.byName.get(identifier)||null;
+}
+
+function chunkCountEstimate(){
+  const text=allDocumentText().trim();
+  if(!text)return 0;
+  const options=syncChunkControls();
+  return chunkText(text,options.chunkSize,options.overlap).length;
+}
+
+function routeStep(id,title,stage,whyLearnNow,learnAfter=[],extendsTo=[],branchOptions=[],recommendedQuestions=[]){
+  return {id,title,nodeId:id,stage,whyLearnNow,learnAfter,extendsTo,branchOptions,recommendedQuestions};
+}
+
+function buildLearningRouteFromGraph(graphData){
+  const nodes=graphData?.nodes||[];
+  if(!nodes.length)return {learningRoute:[],startNodes:[],branchGroups:[],progressionSummary:''};
+  const mode=graphData.mode||'algorithm_problem_solution';
+  const pick=(names=[],types=[])=>{
+    for(const name of names){
+      const match=nodes.find(node=>node.name===name);
+      if(match)return match;
+    }
+    for(const type of types){
+      const match=nodes.find(node=>node.type===type);
+      if(match)return match;
+    }
+    return null;
+  };
+  if(mode==='systems_layered'){
+    const mmu=pick(['MMU'],['hardware']);
+    const vm=pick(['虚拟内存'],['kernel']);
+    const pointer=pick(['C语言指针'],['language_abstraction','application']);
+    const pageFault=pick(['缺页异常'],['mechanism']);
+    const branchOptions=pageFault?[{
+      nodeId:pageFault.id,
+      title:pageFault.name,
+      fitFor:'理解地址访问失配时系统如何接管和恢复。',
+      tradeoff:'它解释的是异常触发链，不是主抽象层级本身。',
+      leadsTo:[pointer?.name].filter(Boolean)
+    }]:[];
+    const learningRoute=[
+      ...(mmu?[routeStep(mmu.id,mmu.name,1,'先从最底层硬件翻译开始，后续抽象才有落点。',[],[vm?.name].filter(Boolean),[],['MMU 如何参与地址翻译？'])]:[]),
+      ...(vm?[routeStep(vm.id,vm.name,mmu?2:1,'虚拟内存是软硬件之间最关键的抽象接口。',[mmu?.name].filter(Boolean),[pointer?.name].filter(Boolean),branchOptions,['虚拟内存和缺页异常如何串起来？'])]:[]),
+      ...(pointer?[routeStep(pointer.id,pointer.name,(mmu?1:0)+(vm?1:0)+1,'最后回到语言层，就能把指针和底层机制对上。',[vm?.name].filter(Boolean),[],[],['指针为什么不是悬浮概念？'])]:[])
+    ];
+    return {
+      learningRoute,
+      startNodes:learningRoute[0]?[learningRoute[0].nodeId]:[],
+      branchGroups:branchOptions.length&&vm?[{id:`branch-${vm.id}`,anchorNodeId:vm.id,anchorTitle:vm.name,title:'机制延伸',options:branchOptions}]:[],
+      progressionSummary:'从 MMU 到虚拟内存，再到 C 语言指针，按自底向上的抽象顺序建立系统心智模型。'
+    };
+  }
+  if(mode==='fullstack_component_dependency'){
+    const entry=pick(['Server Component'],['entry_component']);
+    const prisma=pick(['Prisma'],['data_access']);
+    const api=pick(['Route Handler API'],['service_api']);
+    const tailwind=pick(['Tailwind CSS'],['styling']);
+    const branchOptions=[
+      ...(api?[{nodeId:api.id,title:api.name,fitFor:'需要封装服务边界和统一接口时。',tradeoff:'链路更清晰，但调试层级更长。',leadsTo:[tailwind?.name].filter(Boolean)}]:[]),
+      ...(tailwind?[{nodeId:tailwind.id,title:tailwind.name,fitFor:'功能稳定后需要把组件接入可维护的样式系统。',tradeoff:'不影响取数逻辑，但会影响组件复用和交付。',leadsTo:[]}]:[])
+    ];
+    const learningRoute=[
+      ...(entry?[routeStep(entry.id,entry.name,1,'先锁定入口组件，后面的依赖关系才有真实触发点。',[],[prisma?.name].filter(Boolean),branchOptions,['入口组件最先依赖谁来拿数据？'])]:[]),
+      ...(prisma?[routeStep(prisma.id,prisma.name,entry?2:1,'数据访问层通常是最先影响功能正确性的部分。',[entry?.name].filter(Boolean),[api?.name].filter(Boolean),[],['Prisma 负责什么边界？'])]:[]),
+      ...(api?[routeStep(api.id,api.name,(entry?1:0)+(prisma?1:0)+1,'服务接口决定数据如何被封装与复用。',[prisma?.name].filter(Boolean),[tailwind?.name].filter(Boolean),[],['什么时候应该经由 API，而不是直接查库？'])]:[]),
+      ...(tailwind?[routeStep(tailwind.id,tailwind.name,(entry?1:0)+(prisma?1:0)+(api?1:0)+1,'最后补齐展示层，把依赖链闭环到用户可见界面。',[api?.name||prisma?.name].filter(Boolean),[],[],['Tailwind 在这里承担的是局部样式还是设计系统角色？'])]:[])
+    ];
+    return {
+      learningRoute,
+      startNodes:learningRoute[0]?[learningRoute[0].nodeId]:[],
+      branchGroups:branchOptions.length&&entry?[{id:`branch-${entry.id}`,anchorNodeId:entry.id,anchorTitle:entry.name,title:'入口组件延伸',options:branchOptions}]:[],
+      progressionSummary:'从入口组件出发，顺着数据访问、服务边界和样式依赖往外扩展，形成完整的工程数据流。'
+    };
+  }
+
+  const scenario=pick(['二维 RMQ 问题','静态区间查询'],['scenario']);
+  const thinking=pick(['静态预处理 + 常数时间查询'],['thinking_model']);
+  const st=pick(['ST表'],['solution']);
+  const prefix=pick(['二维前缀和'],['solution']);
+  const segTree=pick(['线段树'],['solution']);
+  const primary=st||prefix||segTree||pick([],['solution']);
+  const implementation=primary?.name==='二维前缀和'
+    ? pick(['二维累积和矩阵'],['implementation'])
+    : pick(['稀疏表预处理'],['implementation'])||pick([],['implementation']);
+  const complexity=pick(['复杂度与适用边界'],['complexity_boundary']);
+  const branchOptions=[
+    ...(prefix&&primary?.id!==prefix.id?[{nodeId:prefix.id,title:prefix.name,fitFor:'静态矩形求和或子矩阵累计查询。',tradeoff:'查询 O(1)，但更新时通常要重建。',leadsTo:[complexity?.name].filter(Boolean)}]:[]),
+    ...(segTree&&primary?.id!==segTree.id?[{nodeId:segTree.id,title:segTree.name,fitFor:'区间高频更新、动态维护。',tradeoff:'查询和更新都是 O(log N)，没有纯静态方案那么极致。',leadsTo:[complexity?.name].filter(Boolean)}]:[])
+  ];
+  const learningRoute=[
+    ...(scenario?[routeStep(scenario.id,scenario.name,1,'先定义问题场景，后面的所有方案比较才有统一坐标。',[],[thinking?.name].filter(Boolean),[],['这个题目真正要解决什么查询目标？'])]:[]),
+    ...(thinking?[routeStep(thinking.id,thinking.name,scenario?2:1,'这一层决定你该先想预处理、动态维护还是其他思维模型。',[scenario?.name].filter(Boolean),[primary?.name].filter(Boolean),branchOptions,['什么时候值得用预处理换查询速度？'])]:[]),
+    ...(primary?[routeStep(primary.id,primary.name,(scenario?1:0)+(thinking?1:0)+1,'先吃透一条主方案，再回头比较替代方案，学习成本最低。',[thinking?.name].filter(Boolean),[implementation?.name||complexity?.name].filter(Boolean),[],[`${primary.name} 的复杂度和适用边界是什么？`])]:[]),
+    ...(implementation?[routeStep(implementation.id,implementation.name,(scenario?1:0)+(thinking?1:0)+(primary?1:0)+1,'实现层会把抽象算法变成真正能写和能调的代码。',[primary?.name].filter(Boolean),[complexity?.name].filter(Boolean),[],['这一步的预处理细节有哪些？'])]:[]),
+    ...(complexity?[routeStep(complexity.id,complexity.name,(scenario?1:0)+(thinking?1:0)+(primary?1:0)+(implementation?1:0)+1,'最后统一比较复杂度与适用条件，题目变体才不容易选错。',[implementation?.name||primary?.name].filter(Boolean),[],[],['什么时候应该从 ST 表切到线段树？'])]:[])
+  ];
+  return {
+    learningRoute,
+    startNodes:learningRoute[0]?[learningRoute[0].nodeId]:[],
+    branchGroups:branchOptions.length&&thinking?[{id:`branch-${thinking.id}`,anchorNodeId:thinking.id,anchorTitle:thinking.name,title:'同题多方案分支',options:branchOptions}]:[],
+    progressionSummary:'从问题场景入手，先建立思维模型，再掌握一条主方案并比较其他方案的复杂度与更新代价。'
+  };
+}
+
+function withLearningRoute(graphData){
+  if(!graphData)return graphData;
+  const routeData=graphData.learningRoute?.length?{
+    learningRoute:graphData.learningRoute,
+    startNodes:graphData.startNodes||[],
+    branchGroups:graphData.branchGroups||[],
+    progressionSummary:graphData.progressionSummary||''
+  }:buildLearningRouteFromGraph(graphData);
+  const totalChunks=graphData.contextCoverage?.totalChunks??(currentAiPayload?.knowledgeBase?.chunks?.length||chunkCountEstimate());
+  const chunksRead=graphData.contextCoverage?.chunksRead??totalChunks;
+  const contextBatches=graphData.contextBatches||Math.max(1,Math.ceil((totalChunks||0)/6)||1);
+  return {
+    ...graphData,
+    ...routeData,
+    contextCoverage:graphData.contextCoverage||{
+      chunksRead,
+      totalChunks,
+      coverageRatio:totalChunks?Number((chunksRead/totalChunks).toFixed(3)):1
+    },
+    contextBatches,
+    contextStrategy:graphData.contextStrategy||'full_batch_route_summarization'
+  };
+}
+
+function escapeHtml(value){
+  let output='';
+  for(const char of String(value??'')){
+    const code=char.charCodeAt(0);
+    if(code===38)output+='&amp;';
+    else if(code===60)output+='&lt;';
+    else if(code===62)output+='&gt;';
+    else if(code===34)output+='&quot;';
+    else if(code===39)output+='&#39;';
+    else output+=char;
+  }
+  return output;
+}
+
+function activeGraphData(){
+  return withLearningRoute(currentGraphData||currentAiPayload?.graph||buildGraphFromDocuments());
+}
+
+async function fetchDjangoJson(path,options={}){
+  const response=await fetch(`${apiRoot()}${path}`,{
+    ...options,
+    headers:{'Content-Type':'application/json','Accept':'application/json',...(options.headers||{})}
+  });
+  if(!response.ok)throw new Error(`HTTP ${response.status}`);
+  return response.json();
+}
+
+function renderInlineMarkdown(text){
+  const tokens=[];
+  const source=String(text||'');
+
+  function stash(html){
+    const key=`@@TOKEN${tokens.length}@@`;
+    tokens.push(html);
+    return key;
+  }
+
+  function restore(rendered){
+    return rendered.replace(/@@TOKEN(\d+)@@/g,(_,index)=>tokens[Number(index)]||'');
+  }
+
+  const withCodeTokens=source.replace(/`([^`]+)`/g,(_,code)=>stash(`<code>${escapeHtml(code)}</code>`));
+  const withMathTokens=withCodeTokens.replace(/\$([^$\n]+)\$/g,(_,expression)=>{
+    const escapedExpression=escapeHtml(expression.trim());
+    return stash(`<span class="math-inline" data-math="${escapedExpression}">${escapedExpression}</span>`);
+  });
+
+  const escaped=escapeHtml(withMathTokens)
+    .replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>');
+  return restore(escaped);
+}
+
+function renderMarkdown(markdown){
+  const text=String(markdown||'').replace(/\r\n/g,'\n').trim();
+  if(!text)return '<p>暂无内容。</p>';
+
+  const html=[];
+  const lines=text.split('\n');
+  const listStack=[];
+  let paragraphLines=[];
+
+  function flushParagraph(){
+    if(!paragraphLines.length)return;
+    html.push(`<p>${renderInlineMarkdown(paragraphLines.join(' '))}</p>`);
+    paragraphLines=[];
+  }
+
+  function closeListLevel(){
+    const level=listStack.pop();
+    if(!level)return;
+    if(level.liOpen){
+      html.push(`</li>`);
+    }
+    html.push(`</${level.type}>`);
+  }
+
+  function closeListsToIndent(indent){
+    while(listStack.length&&listStack[listStack.length-1].indent>indent){
+      closeListLevel();
+    }
+  }
+
+  function closeCurrentListItem(){
+    const level=listStack[listStack.length-1];
+    if(level?.liOpen){
+      html.push(`</li>`);
+      level.liOpen=false;
+    }
+  }
+
+  function ensureListLevel(type,indent){
+    closeListsToIndent(indent);
+    let current=listStack[listStack.length-1];
+
+    if(current&&indent===current.indent&&current.type!==type){
+      closeListLevel();
+      current=listStack[listStack.length-1];
+    }
+
+    if(!current||indent>current.indent){
+      html.push(`<${type}>`);
+      listStack.push({type,indent,liOpen:false});
+      return;
+    }
+
+    if(indent===current.indent){
+      closeCurrentListItem();
+      return;
+    }
+
+    html.push(`<${type}>`);
+    listStack.push({type,indent,liOpen:false});
+  }
+
+  function flushAllLists(){
+    while(listStack.length){
+      closeListLevel();
+    }
+  }
+
+  function renderMathBlock(expression){
+    const escapedExpression=escapeHtml(expression.trim());
+    return `<div class="math-block" data-math="${escapedExpression}">${escapedExpression}</div>`;
+  }
+
+  let index=0;
+  while(index<lines.length){
+    const line=lines[index];
+    const indentMatch=line.match(/^\s*/);
+    const indent=indentMatch?indentMatch[0].length:0;
+    const trimmed=line.trim();
+    if(!trimmed){
+      flushParagraph();
+      flushAllLists();
+      index+=1;
+      continue;
+    }
+
+    if(trimmed.startsWith('$$')){
+      flushParagraph();
+      flushAllLists();
+
+      let expression='';
+      if(trimmed==='$$'){
+        const mathLines=[];
+        index+=1;
+        while(index<lines.length&&lines[index].trim()!=='$$'){
+          mathLines.push(lines[index]);
+          index+=1;
+        }
+        expression=mathLines.join('\n');
+      }else if(trimmed.endsWith('$$')&&trimmed.length>4){
+        expression=trimmed.slice(2,-2);
+      }else{
+        const mathLines=[trimmed.slice(2)];
+        index+=1;
+        while(index<lines.length){
+          const mathLine=lines[index];
+          if(mathLine.trim().endsWith('$$')){
+            mathLines.push(mathLine.trim().slice(0,-2));
+            break;
+          }
+          mathLines.push(mathLine);
+          index+=1;
+        }
+        expression=mathLines.join('\n');
+      }
+
+      html.push(renderMathBlock(expression));
+      index+=1;
+      continue;
+    }
+
+    const headingMatch=trimmed.match(/^(#{1,6})\s+(.*)$/);
+    if(headingMatch){
+      flushParagraph();
+      flushAllLists();
+      const level=Math.min(3, headingMatch[1].length);
+      html.push(`<h${level}>${renderInlineMarkdown(headingMatch[2])}</h${level}>`);
+      index+=1;
+      continue;
+    }
+
+    const unorderedMatch=trimmed.match(/^[-*]\s+(.*)$/);
+    if(unorderedMatch){
+      flushParagraph();
+      ensureListLevel('ul',indent);
+      const current=listStack[listStack.length-1];
+      html.push(`<li>${renderInlineMarkdown(unorderedMatch[1])}`);
+      current.liOpen=true;
+      index+=1;
+      continue;
+    }
+
+    const orderedMatch=trimmed.match(/^\d+\.\s+(.*)$/);
+    if(orderedMatch){
+      flushParagraph();
+      ensureListLevel('ol',indent);
+      const current=listStack[listStack.length-1];
+      html.push(`<li>${renderInlineMarkdown(orderedMatch[1])}`);
+      current.liOpen=true;
+      index+=1;
+      continue;
+    }
+
+    flushAllLists();
+    paragraphLines.push(trimmed);
+    index+=1;
+  }
+
+  flushParagraph();
+  flushAllLists();
+  return html.join('');
+}
+
+function enhanceMathRendering(root){
+  if(!root||typeof root.querySelectorAll!=='function')return;
+
+  function renderMathNode(node,displayMode){
+    const source=node.getAttribute('data-math')||node.textContent||'';
+    if(window.katex?.render){
+      try{
+        window.katex.render(source,node,{displayMode,throwOnError:false,strict:'ignore'});
+        return;
+      }catch(_error){}
+    }
+    node.textContent=source;
+  }
+
+  root.querySelectorAll('.math-inline').forEach(node=>renderMathNode(node,false));
+  root.querySelectorAll('.math-block').forEach(node=>renderMathNode(node,true));
+}
+
+function setMarkdownContent(container,markdown){
+  container.innerHTML=renderMarkdown(markdown);
+  enhanceMathRendering(container);
+}
+
+function renderSummaryData(summary,summaryMd){
+  if(!summary||!Object.keys(summary).length){
+    document.getElementById('summaryView').innerHTML=buildSummaryFromDocuments();
+    return;
+  }
+  const markdown=summaryMd||summary.summaryMd||currentAiPayload?.summaryMd||'';
+  if(markdown){
+    setMarkdownContent(document.getElementById('summaryView'),markdown);
+    return;
+  }
+  const keyPoints=summary.keyPoints||summary.points||[];
+  const advice=summary.studyAdvice||summary.advice||[];
+  document.getElementById('summaryView').innerHTML=`
+    <h3>${escapeHtml(summary.title||'结构化总结')}</h3>
+    <p>${escapeHtml(summary.overview||summary.description||'已基于当前知识库生成总结。')}</p>
+    <h3>关键内容</h3>
+    <ul>${keyPoints.map(item=>`<li>${escapeHtml(item)}</li>`).join('')||'<li>暂无关键点。</li>'}</ul>
+    <h3>复习建议</h3>
+    <ul>${advice.map(item=>`<li>${escapeHtml(item)}</li>`).join('')||'<li>结合问答和图谱节点逐个复习。</li>'}</ul>`;
+}
+
+function renderNodeExplanation(data){
+  const related=data.relatedConcepts||[];
+  const mistakes=data.commonMistakes||[];
+  const questions=data.suggestedQuestions||[];
+  const citations=data.citations||[];
+  const learningPath=data.learningPath||[];
+  const examples=data.examples||[];
+  const pitfalls=data.pitfalls||data.commonMistakes||[];
+  document.getElementById('graphExplanation').innerHTML=`
+    <h3>${escapeHtml(data.title||'知识点讲解')}</h3>
+    <p>${escapeHtml(data.explanation||'后端暂未返回讲解。')}</p>
+    <p><strong>资料依据</strong></p>
+    <p>${escapeHtml(data.knowledgeBaseGrounding||'暂无资料依据。')}</p>
+    <p><strong>模型补充</strong></p>
+    <p>${escapeHtml(data.modelExpansion||'暂无模型补充。')}</p>
+    <p><strong>学习路径</strong></p>
+    <ul>${learningPath.map(item=>`<li>${escapeHtml(item)}</li>`).join('')||'<li>暂无学习路径。</li>'}</ul>
+    <p><strong>示例</strong></p>
+    <ul>${examples.map(item=>`<li>${escapeHtml(item)}</li>`).join('')||'<li>暂无示例。</li>'}</ul>
+    <p><strong>易错点</strong></p>
+    <ul>${pitfalls.map(item=>`<li>${escapeHtml(item)}</li>`).join('')||'<li>暂无易错点。</li>'}</ul>
+    <p><strong>相关概念</strong></p>
+    <ul>${related.map(item=>`<li>${escapeHtml(item)}</li>`).join('')||'<li>暂无关联概念。</li>'}</ul>
+    <p><strong>常见误区</strong></p>
+    <ul>${mistakes.map(item=>`<li>${escapeHtml(item)}</li>`).join('')||'<li>暂无易错点。</li>'}</ul>
+    <p><strong>建议追问</strong></p>
+    <ul>${questions.map(item=>`<li>${escapeHtml(item)}</li>`).join('')||'<li>可以继续询问这个知识点的应用场景。</li>'}</ul>
+    <p><strong>引用线索</strong></p>
+    <ul>${citations.map(item=>`<li>${escapeHtml(item.source||'资料')} · chunk ${escapeHtml(item.chunkIndex||1)} ${item.quote?`：${escapeHtml(item.quote)}`:''}</li>`).join('')||'<li>暂无引用。</li>'}</ul>`;
+}
+
+async function explainGraphNode(node){
+  document.getElementById('graphExplanation').innerHTML=`<h3>${escapeHtml(node.name)}</h3><p>正在调用后端生成讲解…</p>`;
+  if(apiModeToggle?.checked){
+    try{
+      const data=await fetchDjangoJson('/api/graph/explain',{
+        method:'POST',
+        body:JSON.stringify({nodeId:node.id})
+      });
+      renderNodeExplanation(data);
+      return;
+    }catch(error){
+      setApiState(`图谱节点讲解失败：${error.message}`,'error');
+    }
+  }
+  renderNodeExplanation({
+    title:node.name,
+    explanation:node.summary||`${node.name} 是当前资料中的相关知识点。开启 Django API 后可调用大模型生成更完整讲解。`,
+    knowledgeBaseGrounding:node.summary||'本地模式仅能显示前端规则提取到的节点信息。',
+    modelExpansion:'开启 Django API 后会调用大模型补充推导、例子和延伸知识。',
+    learningPath:[node.name],
+    examples:[],
+    pitfalls:['只看节点名称，没有结合原文片段理解。'],
+    relatedConcepts:[],
+    commonMistakes:['只看节点名称，没有结合原文片段理解。'],
+    suggestedQuestions:[`${node.name} 和哪些概念有关？`],
+    citations:[]
+  });
+}
+
+function renderGraphData(graph){
+  const graphData=graph||activeGraphData();
+  const depthProfile=graphData.depthProfile||[];
+  const modeLabel=graphData.modeLabel||'知识图谱';
+  const detection=graphData.detection||{};
+  const nodes=(graphData.nodes||[]).map((node,index)=>({
+    ...node,
+    id:node.id||node.name||`node-${index+1}`,
+    name:node.name||node.id||`知识点 ${index+1}`,
+    category:node.category||node.type||0,
+    symbolSize:node.symbolSize||Math.max(32,58-index*2)
+  }));
+  const links=(graphData.links||[]).map(link=>({
+    ...link,
+    value:link.label||link.value||link.type||'相关'
+  }));
+  const categories=(graphData.categories?.length?graphData.categories:[
+    {name:'核心概念'},{name:'先修概念'},{name:'例子'},{name:'易错点'},{name:'延伸概念'}
+  ]).map((category,index)=>({
+    ...category,
+    itemStyle:category.itemStyle||{color:['#FF6BA8','#67E8F9','#B08AE8','#FFCC5C','#5DDEC9'][index%5]}
+  }));
+  const container=document.getElementById('graphChart');
+  if(!chartInst)chartInst=echarts.init(container);
+  chartInst.setOption({
+    backgroundColor:'transparent',
+    series:[{
+      type:'graph',layout:'force',
+      roam:true,label:{show:true,position:'right',color:'#4A3060',fontFamily:'Nunito, Noto Sans SC, sans-serif',fontWeight:'bold'},
+      edgeLabel:{show:true,formatter:param=>param.data?.label||param.data?.value||'',fontSize:10,color:'#9B7EB8'},
+      itemStyle:{borderColor:'#fff',borderWidth:2},
+      lineStyle:{color:'source',opacity:.6,curveness:.3,width:2},
+      emphasis:{focus:'adjacency'},
+      edgeSymbol:['none','arrow'],
+      categories,
+      data:nodes,links,
+      force:{repulsion:220,edgeLength:[90,220]},
+    }]
+  });
+  chartInst.off('click');
+  chartInst.on('click',params=>{
+    if(params.dataType==='node')explainGraphNode(params.data);
+  });
+  const names=nodes.slice(0,3).map(n=>n.name).join(' → ');
+  const layers=depthProfile.length?`层级：${depthProfile.join(' → ')}。`:'';
+  const relationHint=(graphData.allowedRelationTypes||[]).slice(0,4).join(' / ');
+  document.getElementById('pathInsight').innerHTML=names
+    ? `🌟 <strong>${escapeHtml(modeLabel)}</strong> · <strong>${escapeHtml(names)}</strong> 是当前学习路径中的优先节点。${escapeHtml(layers)}${escapeHtml(detection.reason||'')} ${escapeHtml(relationHint?`关系：${relationHint}`:'')} 点击节点可生成讲解。`
+    : '当前知识库还没有可展示的图谱节点。';
+}
+
+function buildSummaryFromDocuments(){
+  const snippets=sentenceSnippets(5);
+  const keywords=extractDocKeywords(6);
+  return `
+    <h3>📌 资料主题</h3><ul>${keywords.slice(0,3).map(k=>`<li>${k}</li>`).join('')}</ul>
+    <h3>🧩 关键内容</h3><ul>${snippets.map(s=>`<li>${s}</li>`).join('')}</ul>
+    <h3>🎯 复习建议</h3><ul><li>优先掌握：${keywords.slice(0,4).join('、')||'当前资料核心概念'}</li><li>结合引用片段完成问答和练习。</li></ul>`;
+}
+
+function buildQuizFromDocuments(){
+  const keywords=extractDocKeywords(5);
+  const snippets=sentenceSnippets(5);
+  return keywords.map((keyword,index)=>({
+    q:`根据上传资料，"${keyword}" 主要和哪段内容相关？`,
+    opts:[
+      snippets[index%Math.max(1,snippets.length)]||keyword,
+      '与当前上传资料无关',
+      '只表示页面按钮名称',
+      '无法从资料中判断'
+    ],
+    ans:0
+  }));
+}
+
+function normalizeQuizQuestion(item,index){
+  const options=item.options||item.opts||[];
+  return {
+    id:item.id||`q${index+1}`,
+    nodeId:item.nodeId||'',
+    nodeName:item.nodeName||item.keyword||'',
+    q:item.question||item.q||`请解释第 ${index+1} 个知识点。`,
+    opts:options.length?options:['能从资料中找到依据','与当前资料无关','只是页面按钮名称','无法判断'],
+    ans:Number.isInteger(item.answerIndex)?item.answerIndex:(Number.isInteger(item.ans)?item.ans:0),
+    explanation:item.explanation||'',
+    expectedKeywords:item.expectedKeywords||[]
+  };
+}
+
+function renderQuizData(questions){
+  currentQuizData=(questions||[]).map(normalizeQuizQuestion);
+  const form=document.getElementById('quizForm');form.innerHTML='';
+  document.getElementById('quizResult').classList.remove('visible');
+  currentQuizData.forEach((q,i)=>{
+    const div=document.createElement('div');div.className='quiz-item';
+    div.innerHTML=`<div class="quiz-q">Q${i+1}. ${escapeHtml(q.q)}</div>
+      <div class="quiz-options">${q.opts.map((o,oi)=>`
+        <label class="quiz-option">
+          <input type="radio" name="q${i}" value="${oi}"> ${escapeHtml(o)}
+        </label>`).join('')}
+      </div>`;
+    form.appendChild(div);
+  });
+  const sb=document.createElement('button');sb.type='button';sb.className='primary-button';sb.textContent='✦ 提交答案';sb.style.marginTop='14px';
+  sb.addEventListener('click',()=>{
+    let score=0;
+    currentQuizData.forEach((q,i)=>{
+      const sel=form.querySelector(`input[name="q${i}"]:checked`);
+      if(sel&&+sel.value===q.ans)score++;
+    });
+    const r=document.getElementById('quizResult');
+    const explanations=currentQuizData
+      .filter(item=>item.explanation)
+      .map(item=>`<li>${escapeHtml(item.explanation)}</li>`)
+      .join('');
+    r.innerHTML=`答对 ${score} / ${currentQuizData.length} 题。${score===currentQuizData.length?'满分，理解很稳。':score>=Math.ceil(currentQuizData.length*.6)?'整体不错，建议补一下错题关联节点。':'建议回到图谱节点和引用片段再复习一轮。'}${explanations?`<ul>${explanations}</ul>`:''}`;
+    r.classList.add('visible');
+  });
+  form.appendChild(sb);
+}
+
+function buildStudyPlanFromDocuments(days,goal){
+  const keywords=extractDocKeywords(Math.max(days,5));
+  return Array.from({length:days},(_,index)=>({
+    title:`Day ${index+1} · ${goal}`,
+    tasks:[
+      `复习 ${keywords[index%Math.max(1,keywords.length)]||'上传资料核心概念'}`,
+      '用资料问答验证理解',
+      '完成针对性练习并记录薄弱点'
+    ]
+  }));
+}
+
+async function ingestDjangoDocuments(documents,chunkOptions){
+  if(!apiModeToggle?.checked)return;
+  const response=await fetch(`${apiRoot()}/api/ingest`,{
+    method:'POST',
+    headers:{'Content-Type':'application/json','Accept':'application/json'},
+    body:JSON.stringify({
+      documents,
+      chunkSize:chunkOptions.chunkSize,
+      overlap:chunkOptions.overlap,
+      graphMode:document.getElementById('graphMode').value
+    })
+  });
+  if(!response.ok)throw new Error(`HTTP ${response.status}`);
+  return response.json();
+}
+
+document.getElementById('buildKbBtn').addEventListener('click',async ()=>{
   const text=document.getElementById('sourceText').value.trim();
-  if(!text){showNotification('请先输入资料内容 ♡','warn');return;}
+  const uploaded=await readImportedDocuments();
+  const chunkOptions=syncChunkControls();
+  const documents=[
+    ...uploaded,
+    ...(text?[{name:'粘贴资料.md',text,format:'Markdown',mimeType:'text/markdown'}]:[])
+  ].filter(doc=>doc.text.trim());
+  if(!documents.length){showNotification('请先输入资料内容或导入 Markdown 文件 ♡','warn');return;}
+  currentDocuments=documents;
+  const combinedText=documentsToMarkdown(documents);
   const items=document.getElementById('pipelineList').querySelectorAll('li');
   let i=0;
-  const run=()=>{
+  const run=async ()=>{
     if(i>0)items[i-1].classList.remove('active'),items[i-1].classList.add('done');
-    if(i<items.length){items[i].classList.add('active');i++;setTimeout(run,600);}
+    if(i<items.length){items[i].classList.add('active');i++;requestAnimationFrame(run);}
     else{
+      try{
+        const ingestPayload=await ingestDjangoDocuments(documents,chunkOptions);
+        if(ingestPayload){
+          currentAiPayload=ingestPayload;
+          currentGraphData=ingestPayload.graph||null;
+          if(ingestPayload.summary)renderSummaryData(ingestPayload.summary, ingestPayload.summaryMd);
+          if(ingestPayload.knowledgeBase)renderKnowledgeBaseChunks(ingestPayload.knowledgeBase);
+          if(apiModeToggle?.checked){
+            const aiText=ingestPayload.aiStatus?.enabled?'大模型增强已完成':'已使用本地规则降级';
+            setApiState(`Markdown 资料已发送到 Django 后端解析，${aiText}。`,'ok');
+          }
+        }else{
+          currentAiPayload=null;
+          currentGraphData=buildGraphFromDocuments();
+        }
+      }catch(error){
+        currentAiPayload=null;
+        currentGraphData=buildGraphFromDocuments();
+        setApiState(`Django 解析失败，已保留前端知识库：${error.message}`,'error');
+      }
       kbBuilt=true;
-      buildStats(text);buildChunks(text);
+      buildStats(combinedText,documents.length);
+      if(!currentAiPayload?.knowledgeBase)buildChunks(combinedText,documents);
       document.getElementById('kbStatus').textContent='知识库就绪 ✦';
       document.getElementById('kbStatus').style.background='var(--mint-light)';
       document.getElementById('kbStatus').style.color='#0A7060';
       document.getElementById('kbStatus').style.borderColor='var(--mint)';
-      showNotification('知识库建立完成！可以开始提问啦 ✨');
+      showNotification(`已导入 ${documents.length} 份资料，Markdown 格式已保留 ✨`);
     }
   };run();
 });
 
-function buildStats(text){
-  const chunks=chunkText(text,+document.getElementById('chunkSize').value,+document.getElementById('overlap').value);
-  document.getElementById('statDocs').textContent=1;
+function buildStats(text,docCount=1){
+  const options=syncChunkControls();
+  const chunks=chunkText(text,options.chunkSize,options.overlap);
+  document.getElementById('statDocs').textContent=docCount;
   document.getElementById('statChunks').textContent=chunks.length;
   document.getElementById('statChars').textContent=text.replace(/\s/g,'').length;
 }
 
 function chunkText(text,size,overlap){
-  const chunks=[];let i=0;
-  while(i<text.length){chunks.push(text.slice(i,i+size));i+=size-overlap;}
-  return chunks;
+  const options=normalizeChunkOptions(size,overlap);
+  const sentences=String(text||'')
+    .replace(/[ \t]+/g,' ')
+    .split(/(?<=[。！？!?；;.\n])/)
+    .map(item=>item.trim())
+    .filter(Boolean);
+  const chunks=[];let current='';
+  sentences.forEach(sentence=>{
+    if((current+sentence).length>options.chunkSize&&current){
+      chunks.push(current.trim());
+      current=options.overlap?current.slice(Math.max(0,current.length-options.overlap)).trim():'';
+    }
+    current=`${current}${current?' ':''}${sentence}`;
+  });
+  if(current.trim())chunks.push(current.trim());
+  return chunks.length?chunks:[String(text||'').slice(0,options.chunkSize)];
 }
 
-function buildChunks(text){
-  const chunks=chunkText(text,+document.getElementById('chunkSize').value,+document.getElementById('overlap').value);
+function buildChunks(text,documents=[]){
+  const options=syncChunkControls();
+  const chunks=chunkText(text,options.chunkSize,options.overlap);
   const grid=document.getElementById('chunkPreview');grid.innerHTML='';
   chunks.forEach((c,idx)=>{
     const d=document.createElement('div');d.className='chunk-item';
@@ -844,7 +1768,40 @@ function buildChunks(text){
     grid.appendChild(d);
   });
   const dl=document.getElementById('docList');dl.innerHTML='';
-  const di=document.createElement('div');di.className='doc-item';di.textContent='粘贴资料.txt';dl.appendChild(di);
+  documents.forEach(doc=>{
+    const di=document.createElement('div');
+    di.className='doc-item';
+    di.textContent=`${doc.name} · ${doc.format}`;
+    dl.appendChild(di);
+  });
+}
+
+function renderKnowledgeBaseChunks(knowledgeBase){
+  const chunks=knowledgeBase?.chunks||[];
+  if(!chunks.length){
+    buildChunks(allDocumentText(),currentDocuments);
+    return;
+  }
+  const grid=document.getElementById('chunkPreview');grid.innerHTML='';
+  chunks.forEach((chunk,idx)=>{
+    const concepts=chunk.concepts||[];
+    const prerequisites=chunk.prerequisites||[];
+    const d=document.createElement('div');d.className='chunk-item';
+    d.innerHTML=`<div class="chunk-meta"><span>AI Chunk ${idx+1}</span><span>${escapeHtml(chunk.difficulty||'semantic')}</span><span>${String(chunk.text||'').length} 字</span></div>
+      <h3 style="font-size:14px;color:var(--text-head);margin-bottom:6px">${escapeHtml(chunk.title||`语义片段 ${idx+1}`)}</h3>
+      <div style="font-size:12px;color:var(--lavender-deep);font-weight:800;margin-bottom:6px">${concepts.map(escapeHtml).join('、')||'暂无概念标签'}</div>
+      <div style="margin-bottom:8px">${escapeHtml(chunk.purpose||'大模型按语义边界切分出的知识片段。')}</div>
+      <div>${escapeHtml(String(chunk.text||'').slice(0,180))}${String(chunk.text||'').length>180?'…':''}</div>
+      ${prerequisites.length?`<div style="margin-top:8px;color:var(--text-muted);font-size:12px">先修：${prerequisites.map(escapeHtml).join('、')}</div>`:''}`;
+    grid.appendChild(d);
+  });
+  const dl=document.getElementById('docList');dl.innerHTML='';
+  (knowledgeBase.documents||currentDocuments).forEach(doc=>{
+    const di=document.createElement('div');
+    di.className='doc-item';
+    di.textContent=`${doc.name} · AI 语义分块`;
+    dl.appendChild(di);
+  });
 }
 
 /* ── CLEAR ── */
@@ -857,6 +1814,9 @@ document.getElementById('clearBtn').addEventListener('click',()=>{
   document.getElementById('statChunks').textContent=0;
   document.getElementById('statChars').textContent=0;
   document.getElementById('kbStatus').textContent='等待资料';
+  currentAiPayload=null;
+  currentGraphData=null;
+  currentQuizData=[];
   kbBuilt=false;
 });
 
@@ -864,129 +1824,151 @@ document.getElementById('clearBtn').addEventListener('click',()=>{
 let chartInst=null;
 document.getElementById('graphBtn').addEventListener('click',()=>{
   if(!kbBuilt){showNotification('请先建立知识库 ♡','warn');return;}
-  const nodes=[
-    {id:'TCP',name:'TCP',symbolSize:48,category:0},
-    {id:'三次握手',name:'三次握手',symbolSize:38,category:0},
-    {id:'SYN',name:'SYN',symbolSize:28,category:1},
-    {id:'ACK',name:'ACK',symbolSize:28,category:1},
-    {id:'HTTP',name:'HTTP',symbolSize:42,category:2},
-    {id:'HTTPS',name:'HTTPS',symbolSize:38,category:2},
-    {id:'TLS',name:'TLS',symbolSize:30,category:3},
-    {id:'DNS',name:'DNS',symbolSize:40,category:3},
-    {id:'IP',name:'IP',symbolSize:44,category:0},
-  ];
-  const links=[
-    {source:'TCP',target:'三次握手'},{source:'三次握手',target:'SYN'},
-    {source:'三次握手',target:'ACK'},{source:'HTTP',target:'TCP'},
-    {source:'HTTPS',target:'TLS'},{source:'HTTPS',target:'HTTP'},
-    {source:'DNS',target:'IP'},{source:'TCP',target:'IP'},
-  ];
-  const container=document.getElementById('graphChart');
-  if(!chartInst)chartInst=echarts.init(container);
-  chartInst.setOption({
-    backgroundColor:'transparent',
-    series:[{
-      type:'graph',layout:'force',
-      roam:true,label:{show:true,position:'right',color:'#4A3060',fontFamily:'Nunito, Noto Sans SC, sans-serif',fontWeight:'bold'},
-      itemStyle:{borderColor:'#fff',borderWidth:2},
-      lineStyle:{color:'source',opacity:.6,curveness:.3,width:2},
-      emphasis:{focus:'adjacency'},
-      edgeSymbol:['none','arrow'],
-      categories:[
-        {name:'协议',itemStyle:{color:'#FF6BA8'}},
-        {name:'字段',itemStyle:{color:'#67E8F9'}},
-        {name:'应用层',itemStyle:{color:'#B08AE8'}},
-        {name:'基础',itemStyle:{color:'#FFCC5C'}},
-      ],
-      data:nodes,links,
-      force:{repulsion:200,edgeLength:[80,200]},
-    }]
-  });
-  document.getElementById('pathInsight').innerHTML='🌟 <strong>TCP → 三次握手</strong> 是当前知识路径中的核心节点，建议重点复习。';
+  renderGraphData(activeGraphData());
 });
 
 document.getElementById('jsonBtn').addEventListener('click',()=>{
   const j=document.getElementById('graphJson');
   j.style.display=j.style.display==='block'?'none':'block';
-  if(j.style.display==='block')j.textContent=JSON.stringify({nodes:9,edges:8,status:'mock'},null,2);
+  if(j.style.display==='block')j.textContent=JSON.stringify({...activeGraphData(),aiStatus:currentAiPayload?.aiStatus||'local'},null,2);
 });
 
 /* ── CHAT ── */
-const mockAnswers={
-  default:'根据资料，TCP 三次握手是为了确认双方收发能力、同步序列号，并防止过期请求造成混乱。每次回答均有来源引用 ✦',
-  '三次握手':'三次握手过程：① 客户端发 SYN → ② 服务端回 SYN-ACK → ③ 客户端发 ACK。完成后双方进入 ESTABLISHED 状态。',
-  'DNS':'DNS 将域名解析为 IP 地址，递归查询：根域名 → 顶级域名 → 权威域名服务器。',
-  'HTTP':'HTTP 运行在 TCP 80 端口，HTTPS 运行在 443 端口并通过 TLS/SSL 进行加密传输。',
-};
-document.getElementById('questionForm').addEventListener('submit',e=>{
+function addChatBubble(role,text){
+  const log=document.getElementById('chatLog');
+  const bubble=document.createElement('div');
+  bubble.className=`chat-bubble ${role}`;
+  bubble.textContent=text;
+  log.appendChild(bubble);
+  log.scrollTop=log.scrollHeight;
+  return bubble;
+}
+
+function apiRoot(){
+  return (document.getElementById('apiBaseUrl').value.trim()||'http://127.0.0.1:5000').replace(/\/+$/,'');
+}
+
+async function askDjango(question){
+  const response=await fetch(`${apiRoot()}/api/ask`,{
+    method:'POST',
+    headers:{'Content-Type':'application/json','Accept':'application/json'},
+    body:JSON.stringify({question})
+  });
+  if(!response.ok){
+    let message=`HTTP ${response.status}`;
+    try{
+      const payload=await response.json();
+      if(payload.error)message=payload.error;
+    }catch(_error){}
+    throw new Error(message);
+  }
+  return response.json();
+}
+
+function renderAnswerPayload(container,payload){
+  const answer=payload.answer||{};
+  const related=answer.relatedGraphNodes||[];
+  const primaryMarkdown=answer.answerMd||answer.answer||'后端没有返回回答。';
+  container.classList.add('rich');
+  if(answer.answerMd){
+    setMarkdownContent(container,primaryMarkdown);
+    return;
+  }
+  setMarkdownContent(container,`${primaryMarkdown}
+
+## 来自知识库
+
+${answer.fromKnowledgeBase||'暂无明确知识库依据。'}
+
+## 模型补充
+
+${answer.modelSupplement||'暂无模型补充。'}
+
+## 关联图谱节点
+
+${related.length?related.map(item=>`- ${item}`).join('\n'):'- 暂无关联节点。'}`);
+}
+
+function localDemoAnswer(question){
+  const snippets=relevantSnippets(question,2);
+  if(!snippets.length)return '当前上传资料中没有找到可用于回答的片段。请补充资料或开启 Django API 接入大模型。';
+  return `根据当前上传资料，${snippets.join(' ')}\n\n这是本地检索回答；开启 Django API 并配置 LLM/RAGFlow 后，会由后端大模型基于这些片段生成更自然的答案。`;
+}
+
+document.getElementById('questionForm').addEventListener('submit',async e=>{
   e.preventDefault();
   const q=document.getElementById('questionInput').value.trim();
   if(!q)return;
   if(!kbBuilt){showNotification('请先建立知识库 ♡','warn');return;}
-  const log=document.getElementById('chatLog');
-  const ub=document.createElement('div');ub.className='chat-bubble user';ub.textContent=q;log.appendChild(ub);
+  addChatBubble('user',q);
   document.getElementById('questionInput').value='';
-  setTimeout(()=>{
-    const key=Object.keys(mockAnswers).find(k=>q.includes(k))||'default';
-    const bb=document.createElement('div');bb.className='chat-bubble bot';bb.textContent=mockAnswers[key];log.appendChild(bb);
-    log.scrollTop=log.scrollHeight;
-    renderCitations();
-  },500);
-  log.scrollTop=log.scrollHeight;
+  const loading=addChatBubble('bot','正在调用后端生成回答…');
+
+  if(apiModeToggle?.checked){
+    try{
+      const payload=await askDjango(q);
+      loading.classList.add('rich');
+      renderAnswerPayload(loading,payload);
+      renderCitations(payload.answer?.citations||[]);
+      if(payload.exercises?.length){
+        setApiState('本次回答来自 Django API，可接 RAGFlow 或大模型。','ok');
+      }
+    }catch(error){
+      loading.textContent=`Django API 调用失败：${error.message}`;
+      setApiState(`Django API 问答失败：${error.message}`,'error');
+    }
+  }else{
+    loading.textContent=localDemoAnswer(q);
+    renderCitations(localCitationsFromDocuments(relevantSnippets(q,3)));
+    setApiState('当前是本地演示回答，未调用后端大模型。请开启 Django API 模式。','muted');
+  }
 });
 
-function renderCitations(){
+function renderCitations(citations=[]){
   const cl=document.getElementById('citationList');cl.innerHTML='';
-  [{src:'粘贴资料.txt',chunk:1,score:0.92,text:'TCP 三次握手过程：客户端发送 SYN 包…'},{src:'粘贴资料.txt',chunk:3,score:0.78,text:'三次握手的目的：确认双方收发能力正常…'}].forEach(c=>{
+  if(!citations.length){
+    cl.innerHTML='<p style="color:var(--text-hint);font-size:13px">暂无后端引用。开启 Django API 并上传资料后会显示来源。</p>';
+    return;
+  }
+  citations.forEach(c=>{
     const d=document.createElement('div');d.className='citation-item';
-    d.innerHTML=`<div class="cite-head">📄 ${c.src} · Chunk ${c.chunk} · score ${c.score}</div>${c.text}`;
+    d.innerHTML=`<div class="cite-head">📄 ${c.source||'资料'} · page ${c.page||1} · chunk ${c.chunkIndex||1} · score ${c.score||0}</div>${c.quote||''}`;
     cl.appendChild(d);
   });
 }
 
 /* ── SUMMARY ── */
-document.getElementById('summaryBtn').addEventListener('click',()=>{
+document.getElementById('summaryBtn').addEventListener('click',async ()=>{
   if(!kbBuilt){showNotification('请先建立知识库 ♡','warn');return;}
-  document.getElementById('summaryView').innerHTML=`
-    <h3>📡 网络通信基础</h3><ul><li>TCP/IP 是互联网通信核心协议栈</li><li>IP 负责路由，TCP 负责可靠传输</li></ul>
-    <h3>🤝 TCP 三次握手</h3><ul><li>SYN → SYN-ACK → ACK 完成连接建立</li><li>目的：同步序列号，验证双方通信能力</li></ul>
-    <h3>🌐 应用层协议</h3><ul><li>HTTP（80端口）与 HTTPS（443端口 + TLS）</li><li>DNS 递归查询将域名解析为 IP</li></ul>`;
+  if(apiModeToggle?.checked){
+    try{
+      const payload=await fetchDjangoJson('/api/summary');
+      renderSummaryData(payload.summary||currentAiPayload?.summary, payload.summaryMd||currentAiPayload?.summaryMd);
+      return;
+    }catch(error){
+      setApiState(`获取后端总结失败：${error.message}`,'error');
+    }
+  }
+  renderSummaryData(currentAiPayload?.summary, currentAiPayload?.summaryMd);
 });
 
 /* ── QUIZ ── */
-const quizData=[
-  {q:'TCP 三次握手第一步，客户端发送什么？',opts:['FIN','SYN','ACK','RST'],ans:1},
-  {q:'HTTPS 默认运行在哪个端口？',opts:['80','21','443','8080'],ans:2},
-  {q:'DNS 的主要功能是？',opts:['加密数据','域名→IP 解析','路由选择','流量控制'],ans:1},
-  {q:'TCP 三次握手完成后，双方进入什么状态？',opts:['CLOSE_WAIT','SYN-SENT','ESTABLISHED','LISTEN'],ans:2},
-  {q:'TLS 主要用于解决什么问题？',opts:['速度优化','通信加密','内存管理','DNS 缓存'],ans:1},
-];
-document.getElementById('quizBtn').addEventListener('click',()=>{
+document.getElementById('quizBtn').addEventListener('click',async ()=>{
   if(!kbBuilt){showNotification('请先建立知识库 ♡','warn');return;}
-  const form=document.getElementById('quizForm');form.innerHTML='';
-  document.getElementById('quizResult').classList.remove('visible');
-  quizData.forEach((q,i)=>{
-    const div=document.createElement('div');div.className='quiz-item';
-    div.innerHTML=`<div class="quiz-q">Q${i+1}. ${q.q}</div>
-      <div class="quiz-options">${q.opts.map((o,oi)=>`
-        <label class="quiz-option">
-          <input type="radio" name="q${i}" value="${oi}"> ${o}
-        </label>`).join('')}
-      </div>`;
-    form.appendChild(div);
-  });
-  const sb=document.createElement('button');sb.type='button';sb.className='primary-button';sb.textContent='✦ 提交答案';sb.style.marginTop='14px';
-  sb.addEventListener('click',()=>{
-    let score=0;
-    quizData.forEach((q,i)=>{
-      const sel=form.querySelector(`input[name="q${i}"]:checked`);
-      if(sel&&+sel.value===q.ans)score++;
-    });
-    const r=document.getElementById('quizResult');
-    r.textContent=`🌸 答对 ${score} / ${quizData.length} 题！${score===5?'满分！太厉害了 ✨':score>=3?'不错哦，继续加油～':'多复习几遍再来挑战吧 ♡'}`;
-    r.classList.add('visible');
-  });
-  form.appendChild(sb);
+  if(apiModeToggle?.checked){
+    try{
+      const payload=await fetchDjangoJson('/api/practice/generate',{
+        method:'POST',
+        body:JSON.stringify({count:5})
+      });
+      renderQuizData(payload.questions||[]);
+      setApiState(`已由 ${payload.engine==='llm'?'大模型':'本地规则'} 生成练习题。`,'ok');
+      return;
+    }catch(error){
+      setApiState(`后端出题失败，已切回本地出题：${error.message}`,'error');
+    }
+  }
+  renderQuizData(buildQuizFromDocuments());
 });
 
 /* ── PLAN ── */
@@ -994,23 +1976,26 @@ document.getElementById('planBtn').addEventListener('click',()=>{
   if(!kbBuilt){showNotification('请先建立知识库 ♡','warn');return;}
   const days=+document.getElementById('daysInput').value||5;
   const goal=document.getElementById('goalInput').value||'期末复习';
-  const topics=[['TCP/IP 基础','三次握手原理'],['HTTP 与 HTTPS','TLS 加密机制'],['DNS 解析','域名查询流程'],['应用层协议对比','端口速查'],['综合复习','模拟题练习']];
+  const plan=buildStudyPlanFromDocuments(days,goal);
   const view=document.getElementById('planView');view.innerHTML='';
-  for(let d=0;d<days;d++){
-    const t=topics[d%topics.length];
+  plan.forEach(day=>{
     const card=document.createElement('div');card.className='plan-day';
-    card.innerHTML=`<div class="plan-day-head">Day ${d+1} · ${goal}</div>
-      <ul>${t.map(i=>`<li>${i}</li>`).join('')}</ul>`;
+    card.innerHTML=`<div class="plan-day-head">${day.title}</div>
+      <ul>${day.tasks.map(i=>`<li>${i}</li>`).join('')}</ul>`;
     view.appendChild(card);
-  }
+  });
 });
 
 /* ── EVAL ── */
 document.getElementById('evalBtn').addEventListener('click',()=>{
   if(!kbBuilt){showNotification('请先建立知识库 ♡','warn');return;}
+  const keywords=extractDocKeywords(6);
+  const snippets=sentenceSnippets(4);
   const metrics=[
-    {label:'忠实度',val:'0.91'},{label:'答案相关',val:'0.88'},
-    {label:'上下文相关',val:'0.85'},{label:'引用覆盖',val:'0.93'},
+    {label:'资料覆盖',val:(Math.min(0.98,currentDocuments.length/3+0.55)).toFixed(2)},
+    {label:'知识点数',val:String(keywords.length)},
+    {label:'可引用片段',val:String(snippets.length)},
+    {label:'Markdown 支持',val:currentDocuments.some(d=>d.format==='Markdown')?'1.00':'0.60'},
   ];
   const v=document.getElementById('metricsView');v.innerHTML='';
   metrics.forEach(m=>{

@@ -1,6 +1,7 @@
 ﻿import {
   answerQuestion,
   buildKnowledgeBase,
+  DEFAULT_CHUNK_OPTIONS,
   estimateRagMetrics,
   extractKnowledgeGraph,
   generateQuiz,
@@ -10,6 +11,7 @@
   gradeTargetedExercises,
   gradeQuiz,
   highlightKnowledgePath,
+  normalizeChunkOptions,
   summarizeKnowledgeBase
 } from "./app-core.js";
 import { createApiClient } from "./api-client.js";
@@ -70,6 +72,22 @@ function setApiMessage(message, type = "muted") {
 
 function refreshApiClient() {
   state.apiClient = createApiClient({ baseUrl: $("#apiBaseUrl").value.trim() || "http://127.0.0.1:5000" });
+}
+
+function selectedGraphMode() {
+  return $("#graphMode")?.value || "auto";
+}
+
+function syncChunkControlValues() {
+  const normalized = normalizeChunkOptions({
+    chunkSize: $("#chunkSize").value,
+    overlap: $("#overlap").value
+  });
+  $("#chunkSize").value = normalized.chunkSize;
+  $("#overlap").value = normalized.overlap;
+  $("#chunkSizeValue").textContent = normalized.chunkSize;
+  $("#overlapValue").textContent = normalized.overlap;
+  return normalized;
 }
 
 function renderPipeline(done = false) {
@@ -205,7 +223,7 @@ function renderPathInsight() {
 }
 
 function renderGraph() {
-  state.graph = state.graph ?? extractKnowledgeGraph(state.kb);
+  state.graph = state.graph ?? extractKnowledgeGraph(state.kb, { graphMode: selectedGraphMode() });
   state.graphPath = state.graphPath ?? highlightKnowledgePath(state.graph, state.lastAnswer, "RAG 为什么需要引用来源？");
 
   const chartEl = $("#graphChart");
@@ -372,7 +390,7 @@ function refreshAll() {
 
 function applyKnowledgePayload({ knowledgeBase, graph }) {
   state.kb = knowledgeBase;
-  state.graph = graph ?? extractKnowledgeGraph(state.kb);
+  state.graph = graph ?? extractKnowledgeGraph(state.kb, { graphMode: selectedGraphMode() });
   state.graphPath = highlightKnowledgePath(state.graph, state.lastAnswer, "RAG 为什么需要引用来源？");
   state.quiz = generateQuiz(state.kb, 5);
   state.targetExercises = generateTargetedExercises(state.kb, state.graph, state.graphPath, 3);
@@ -381,15 +399,14 @@ function applyKnowledgePayload({ knowledgeBase, graph }) {
 }
 
 async function rebuildKnowledgeBase(documents) {
-  const chunkSize = Number($("#chunkSize").value);
-  const overlap = Number($("#overlap").value);
+  const { chunkSize, overlap } = syncChunkControlValues();
   state.documents = documents.length ? documents : getDefaultDocuments();
 
   if (state.apiMode) {
     try {
       console.log('[KnowBook] 正在发送 /api/ingest 请求...');
       refreshApiClient();
-      const payload = await state.apiClient.ingest(state.documents);
+      const payload = await state.apiClient.ingest(state.documents, { chunkSize, overlap, graphMode: selectedGraphMode() });
       console.log('[KnowBook] /api/ingest 请求成功:', payload);
       applyKnowledgePayload(payload);
       setApiMessage("资料已发送到 Django 后端解析，前端正在使用 API 返回的知识库和图谱。", "ok");
@@ -397,7 +414,7 @@ async function rebuildKnowledgeBase(documents) {
       console.error('[KnowBook] /api/ingest 请求失败:', error);
       setApiMessage(`Django API 暂时不可用：${error.message}`, "error");
       state.kb = buildKnowledgeBase(state.documents, { chunkSize, overlap });
-      state.graph = extractKnowledgeGraph(state.kb);
+      state.graph = extractKnowledgeGraph(state.kb, { graphMode: selectedGraphMode() });
       state.graphPath = highlightKnowledgePath(state.graph, state.lastAnswer, "RAG 为什么需要引用来源？");
       state.quiz = generateQuiz(state.kb, 5);
       state.targetExercises = generateTargetedExercises(state.kb, state.graph, state.graphPath, 3);
@@ -407,7 +424,7 @@ async function rebuildKnowledgeBase(documents) {
     }
   } else {
     state.kb = buildKnowledgeBase(state.documents, { chunkSize, overlap });
-    state.graph = extractKnowledgeGraph(state.kb);
+    state.graph = extractKnowledgeGraph(state.kb, { graphMode: selectedGraphMode() });
     state.graphPath = highlightKnowledgePath(state.graph, state.lastAnswer, "RAG 为什么需要引用来源？");
     state.quiz = generateQuiz(state.kb, 5);
     state.targetExercises = generateTargetedExercises(state.kb, state.graph, state.graphPath, 3);
@@ -422,7 +439,9 @@ function readFiles(files) {
     [...files].map((file) =>
       file.text().then((text) => ({
         name: file.name,
-        text
+        text,
+        format: /\.(md|markdown|mdx)$/i.test(file.name) ? "Markdown" : "Text",
+        mimeType: /\.(md|markdown|mdx)$/i.test(file.name) ? "text/markdown" : "text/plain"
       }))
     )
   );
@@ -446,11 +465,19 @@ function bindEvents() {
   });
 
   $("#chunkSize").addEventListener("input", (event) => {
-    $("#chunkSizeValue").textContent = event.target.value;
+    event.target.value = normalizeChunkOptions({
+      chunkSize: event.target.value,
+      overlap: $("#overlap").value
+    }).chunkSize;
+    syncChunkControlValues();
   });
 
   $("#overlap").addEventListener("input", (event) => {
-    $("#overlapValue").textContent = event.target.value;
+    event.target.value = normalizeChunkOptions({
+      chunkSize: $("#chunkSize").value,
+      overlap: event.target.value
+    }).overlap;
+    syncChunkControlValues();
   });
 
   $("#buildKbBtn").addEventListener("click", async () => {
@@ -530,7 +557,7 @@ function bindEvents() {
     }
 
     state.lastAnswer = result;
-    state.graph = state.graph ?? extractKnowledgeGraph(state.kb);
+    state.graph = state.graph ?? extractKnowledgeGraph(state.kb, { graphMode: selectedGraphMode() });
     state.graphPath = state.graphPath ?? highlightKnowledgePath(state.graph, result, question);
     addChat("assistant", result.answer);
     renderCitations(result);
@@ -540,7 +567,7 @@ function bindEvents() {
   });
 
   $("#graphBtn").addEventListener("click", () => {
-    state.graph = extractKnowledgeGraph(state.kb);
+    state.graph = extractKnowledgeGraph(state.kb, { graphMode: selectedGraphMode() });
     state.graphPath = highlightKnowledgePath(state.graph, state.lastAnswer, $("#questionInput").value || "RAG 为什么需要引用来源？");
     state.targetExercises = generateTargetedExercises(state.kb, state.graph, state.graphPath, 3);
     renderGraph();
@@ -606,8 +633,11 @@ function bindEvents() {
   });
 }
 
-state.graph = extractKnowledgeGraph(state.kb);
+state.graph = extractKnowledgeGraph(state.kb, { graphMode: selectedGraphMode() });
 state.graphPath = highlightKnowledgePath(state.graph, null, "RAG 为什么需要引用来源？");
+$("#chunkSize").value = DEFAULT_CHUNK_OPTIONS.chunkSize;
+$("#overlap").value = DEFAULT_CHUNK_OPTIONS.overlap;
+syncChunkControlValues();
 bindEvents();
 refreshAll();
 addChat("assistant", "示例知识库已载入。你可以直接提问，也可以在工作台上传或粘贴自己的资料。");
