@@ -2,10 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import vm from "node:vm";
 
 import {
   buildKnowledgeBase,
   answerQuestion,
+  chunkText,
+  DEFAULT_CHUNK_OPTIONS,
   generateQuiz,
   generateTargetedExercises,
   gradeTargetedExercises,
@@ -13,6 +16,7 @@ import {
   generateStudyPlan,
   highlightKnowledgePath,
   extractKnowledgeGraph,
+  normalizeChunkOptions,
   summarizeKnowledgeBase,
   estimateRagMetrics
 } from "../frontend/src/app-core.js";
@@ -25,16 +29,53 @@ UDP 不建立连接，传输开销低，但不保证可靠到达。
 RAG 系统应该先检索资料片段，再让模型基于资料回答，并展示引用来源。
 `;
 
+const frontendIndexPath = join(process.cwd(), "code", "frontend", "index.html");
+
 test("buildKnowledgeBase chunks text and preserves citation metadata", () => {
   const kb = buildKnowledgeBase([
     { name: "计算机网络.md", text: sampleText }
-  ], { chunkSize: 58, overlap: 12 });
+  ], { chunkSize: 180, overlap: 20 });
 
   assert.equal(kb.documents.length, 1);
-  assert.ok(kb.chunks.length > 2);
+  assert.ok(kb.chunks.length >= 2);
   assert.equal(kb.chunks[0].source, "计算机网络.md");
   assert.equal(kb.chunks[0].chunkIndex, 1);
   assert.ok(kb.stats.totalTerms > 0);
+});
+
+test("normalizeChunkOptions applies new defaults and safe clamping", () => {
+  assert.deepEqual(DEFAULT_CHUNK_OPTIONS, {
+    chunkSize: 900,
+    overlap: 180,
+    minChunkSize: 180,
+    maxChunkSize: 2000,
+    minOverlap: 0,
+    maxOverlap: 400,
+    minGap: 20
+  });
+
+  assert.deepEqual(normalizeChunkOptions({}), {
+    chunkSize: 900,
+    overlap: 180
+  });
+
+  assert.deepEqual(normalizeChunkOptions({ chunkSize: 90, overlap: 999 }), {
+    chunkSize: 180,
+    overlap: 160
+  });
+
+  assert.deepEqual(normalizeChunkOptions({ chunkSize: 2200, overlap: 390 }), {
+    chunkSize: 2000,
+    overlap: 390
+  });
+});
+
+test("chunkText keeps making progress when overlap is too large", () => {
+  const text = "第一句介绍 TCP。第二句介绍三次握手。第三句介绍引用来源。第四句介绍知识图谱。";
+  const chunks = chunkText(text, { chunkSize: 180, overlap: 400 });
+
+  assert.ok(chunks.length >= 1);
+  assert.ok(chunks.every((chunk) => chunk.length <= 180));
 });
 
 test("answerQuestion retrieves relevant chunks and includes citations", () => {
@@ -133,7 +174,7 @@ test("targeted exercises and grading mark weak graph nodes", () => {
 });
 
 test("index html keeps source textarea closed before app script", () => {
-  const html = readFileSync(join(process.cwd(), "frontend", "index.html"), "utf8");
+  const html = readFileSync(frontendIndexPath, "utf8");
   const sourceTextarea = html.match(/<textarea[^>]*id="sourceText"[^>]*>[\s\S]*?<\/textarea>/);
 
   assert.ok(sourceTextarea, "source textarea should be present and closed");
@@ -142,7 +183,7 @@ test("index html keeps source textarea closed before app script", () => {
 });
 
 test("index html keeps quoted attributes balanced", () => {
-  const lines = readFileSync(join(process.cwd(), "frontend", "index.html"), "utf8").split(/\r?\n/);
+  const lines = readFileSync(frontendIndexPath, "utf8").split(/\r?\n/);
   const unbalanced = lines
     .map((line, index) => ({ line: index + 1, quotes: (line.match(/"/g) ?? []).length }))
     .filter((item) => item.quotes % 2 !== 0)
@@ -152,9 +193,220 @@ test("index html keeps quoted attributes balanced", () => {
 });
 
 test("index html checks the live Django health endpoint", () => {
-  const html = readFileSync(join(process.cwd(), "frontend", "index.html"), "utf8");
+  const html = readFileSync(frontendIndexPath, "utf8");
 
   assert.match(html, /fetch\(`\$\{baseUrl\.replace\(/);
   assert.match(html, /\/api\/health/);
   assert.doesNotMatch(html, /本地模拟模式运行中，无法连接真实后端/);
+});
+
+test("index html asks Django API instead of hard-coded chat answers", () => {
+  const html = readFileSync(frontendIndexPath, "utf8");
+
+  assert.match(html, /\/api\/ask/);
+  assert.match(html, /askDjango/);
+  assert.doesNotMatch(html, /const mockAnswers/);
+});
+
+test("index html imports markdown files as first-class documents", () => {
+  const html = readFileSync(frontendIndexPath, "utf8");
+
+  assert.match(html, /accept="[^"]*\.md[^"]*\.markdown[^"]*\.mdx/);
+  assert.match(html, /readImportedDocuments/);
+  assert.match(html, /format:\s*documentFormat\(file\.name\)/);
+  assert.match(html, /text\/markdown/);
+});
+
+test("index html exposes the new chunk slider defaults and upper bounds", () => {
+  const html = readFileSync(frontendIndexPath, "utf8");
+
+  assert.match(html, /id="chunkSizeValue">900</);
+  assert.match(html, /id="chunkSize"[^>]*max="2000"[^>]*step="20"[^>]*value="900"/);
+  assert.match(html, /id="overlapValue">180</);
+  assert.match(html, /id="overlap"[^>]*max="400"[^>]*step="20"[^>]*value="180"/);
+});
+
+test("index html derives downstream features from uploaded documents", () => {
+  const html = readFileSync(frontendIndexPath, "utf8");
+
+  assert.match(html, /extractDocKeywords/);
+  assert.match(html, /buildGraphFromDocuments/);
+  assert.match(html, /buildSummaryFromDocuments/);
+  assert.match(html, /buildQuizFromDocuments/);
+  assert.match(html, /buildStudyPlanFromDocuments/);
+  assert.match(html, /relevantSnippets/);
+  assert.match(html, /localCitationsFromDocuments/);
+  assert.doesNotMatch(html, /const quizData=\[/);
+  assert.doesNotMatch(html, /const nodes=\[/);
+});
+
+test("index html renders deep AI chunks, answer sections, and graph explanations", () => {
+  const html = readFileSync(frontendIndexPath, "utf8");
+
+  assert.match(html, /renderKnowledgeBaseChunks/);
+  assert.match(html, /chunk\.title/);
+  assert.match(html, /chunk\.concepts/);
+  assert.match(html, /chunk\.difficulty/);
+  assert.match(html, /fromKnowledgeBase/);
+  assert.match(html, /modelSupplement/);
+  assert.match(html, /knowledgeBaseGrounding/);
+  assert.match(html, /modelExpansion/);
+  assert.match(html, /learningPath/);
+  assert.match(html, /depthProfile/);
+});
+
+test("index html renders answer and summary markdown when backend supplies md fields", () => {
+  const html = readFileSync(frontendIndexPath, "utf8");
+
+  assert.match(html, /function renderMarkdown\(/);
+  assert.match(html, /answer\.answerMd\s*\|\|\s*answer\.answer/);
+  assert.match(html, /summary\.summaryMd\s*\|\|\s*currentAiPayload\?\.summaryMd/);
+  assert.match(html, /innerHTML\s*=\s*renderMarkdown\(/);
+});
+
+test("index html removes artificial ingest delay and promotes rich answer cards", () => {
+  const html = readFileSync(frontendIndexPath, "utf8");
+
+  assert.doesNotMatch(html, /setTimeout\(run,600\)/);
+  assert.match(html, /\.chat-bubble\.bot\.rich/);
+  assert.match(html, /loading\.classList\.add\('rich'\)/);
+});
+
+test("extractKnowledgeGraph auto-detects algorithm problem-solution mode", () => {
+  const kb = buildKnowledgeBase([
+    {
+      name: "rmq.md",
+      text: "二维 RMQ 问题、静态区间极速查询、ST表、二维前缀和、线段树高频更新。"
+    }
+  ]);
+  const graph = extractKnowledgeGraph(kb, { graphMode: "auto" });
+
+  assert.equal(graph.mode, "algorithm_problem_solution");
+  assert.ok(graph.allowedRelationTypes.includes("alternative"));
+  assert.ok(graph.nodes.some((node) => node.name === "ST表"));
+  assert.ok(graph.nodes.some((node) => node.name === "二维前缀和"));
+});
+
+test("extractKnowledgeGraph builds systems and fullstack template graphs", () => {
+  const systemsKb = buildKnowledgeBase([
+    {
+      name: "csapp.md",
+      text: "C 语言指针映射到虚拟内存，MMU 负责地址翻译，缺页异常由内核处理。"
+    }
+  ]);
+  const systemsGraph = extractKnowledgeGraph(systemsKb, { graphMode: "auto" });
+
+  assert.equal(systemsGraph.mode, "systems_layered");
+  assert.ok(systemsGraph.nodes.some((node) => node.name === "虚拟内存"));
+  assert.ok(systemsGraph.links.some((link) => ["maps_to", "implements", "triggers"].includes(link.type)));
+
+  const fullstackKb = buildKnowledgeBase([
+    {
+      name: "stack.md",
+      text: "Next.js Server Component fetches data with Prisma and is styled by Tailwind CSS."
+    }
+  ]);
+  const fullstackGraph = extractKnowledgeGraph(fullstackKb, { graphMode: "auto" });
+
+  assert.equal(fullstackGraph.mode, "fullstack_component_dependency");
+  assert.ok(fullstackGraph.nodes.some((node) => node.name === "Server Component"));
+  assert.ok(fullstackGraph.links.some((link) => link.type === "fetches_data_with"));
+});
+
+test("index html exposes graph mode selector and sends graphMode to ingest", () => {
+  const html = readFileSync(frontendIndexPath, "utf8");
+
+  assert.match(html, /id="graphMode"/);
+  assert.match(html, /value="auto"/);
+  assert.match(html, /algorithm_problem_solution/);
+  assert.match(html, /systems_layered/);
+  assert.match(html, /fullstack_component_dependency/);
+  assert.match(html, /graphMode:\s*document\.getElementById\('graphMode'\)\.value/);
+});
+
+test("index html renders mode-aware graph metadata", () => {
+  const html = readFileSync(frontendIndexPath, "utf8");
+
+  assert.match(html, /graphData\.modeLabel/);
+  assert.match(html, /graphData\.detection/);
+  assert.match(html, /allowedRelationTypes/);
+});
+
+test("index html renders learning route as the primary graph view", () => {
+  const html = readFileSync(frontendIndexPath, "utf8");
+
+  assert.match(html, /id="learningRouteView"/);
+  assert.match(html, /function renderLearningRoute/);
+  assert.match(html, /learningRoute/);
+  assert.match(html, /branchOptions/);
+  assert.match(html, /whyLearnNow/);
+  assert.match(html, /extendsTo/);
+});
+
+function extractFunctionSource(html, name) {
+  const signature = `function ${name}(`;
+  const start = html.indexOf(signature);
+  assert.notEqual(start, -1, `${name} should exist in index.html`);
+  const bodyStart = html.indexOf("{", start);
+  let depth = 0;
+  for (let index = bodyStart; index < html.length; index += 1) {
+    const char = html[index];
+    if (char === "{") depth += 1;
+    if (char === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        return html.slice(start, index + 1);
+      }
+    }
+  }
+  throw new Error(`Unable to extract function ${name}`);
+}
+
+function loadMarkdownRenderer() {
+  const html = readFileSync(frontendIndexPath, "utf8");
+  const script = [
+    extractFunctionSource(html, "escapeHtml"),
+    extractFunctionSource(html, "renderInlineMarkdown"),
+    extractFunctionSource(html, "renderMarkdown"),
+    "globalThis.__renderMarkdown = renderMarkdown;"
+  ].join("\n\n");
+  const context = { globalThis: {} };
+  vm.runInNewContext(script, context);
+  return context.globalThis.__renderMarkdown;
+}
+
+test("renderMarkdown supports heading levels, nested lists, ordered lists, bold, and code", () => {
+  const renderMarkdown = loadMarkdownRenderer();
+  const html = renderMarkdown(`# Main Title
+
+## Section Title
+
+### Detail Title
+
+- Parent item
+  - Child item
+1. Step one
+2. Step two
+
+Text with **bold** and \`code\`.`);
+
+  assert.match(html, /<h1>Main Title<\/h1>/);
+  assert.match(html, /<h2>Section Title<\/h2>/);
+  assert.match(html, /<h3>Detail Title<\/h3>/);
+  assert.match(html, /<ul><li>Parent item<ul><li>Child item<\/li><\/ul><\/li><\/ul>/);
+  assert.match(html, /<ol><li>Step one<\/li><li>Step two<\/li><\/ol>/);
+  assert.match(html, /<strong>bold<\/strong>/);
+  assert.match(html, /<code>code<\/code>/);
+});
+
+test("renderMarkdown preserves inline and block math nodes for KaTeX enhancement", () => {
+  const renderMarkdown = loadMarkdownRenderer();
+  const html = renderMarkdown(`公式示例：$x^2 + y^2 = z^2$
+
+$$
+\\int_0^1 x^2 \\, dx
+$$`);
+
+  assert.match(html, /<span class="math-inline" data-math="x\^2 \+ y\^2 = z\^2">x\^2 \+ y\^2 = z\^2<\/span>/);
+  assert.match(html, /<div class="math-block" data-math="\\int_0\^1 x\^2 \\, dx">\\int_0\^1 x\^2 \\, dx<\/div>/);
 });
