@@ -933,11 +933,34 @@ function bindEvents() {
       result = gradeTargetedExercises(state.targetExercises, answers);
     }
     state.nodeMastery = { ...state.nodeMastery, ...result.nodeMastery };
-    $("#targetPracticeResult").innerHTML = `
-      <strong>针对性练习得分：${result.score} / ${result.total}</strong>
-      <ul>${result.feedback.map((item) => `<li>${escapeHtml(item.nodeName)}：${escapeHtml(item.comment)}</li>`).join("")}</ul>
-    `;
-    renderGraphData();
+    var resultBox = document.getElementById("targetPracticeResult");
+    if (resultBox) {
+      resultBox.innerHTML = '<strong>针对性练习得分：' + result.score + ' / ' + result.total + '</strong>'
+        + '<ul>' + result.feedback.map(function(item) {
+          return '<li><strong>' + escapeHtml(item.nodeName) + '</strong>（掌握度：' + Math.round(item.mastery * 100) + '%）：' + escapeHtml(item.comment) + '</li>';
+        }).join("") + '</ul>';
+      resultBox.style.display = "block";
+    }
+
+    // Only refresh the graph node colors (don't re-render exercises)
+    if (graphChart) {
+      var weakIds = new Set(Object.keys(state.nodeMastery).filter(function(id) { return state.nodeMastery[id] < 0.6; }));
+      graphChart.setOption({
+        series: [{
+          data: state.graph.nodes.map(function(node) {
+            return {
+              id: node.id,
+              itemStyle: {
+                color: weakIds.has(node.id) ? "#d95f43" : getGraphNodeColor(node),
+                borderColor: weakIds.has(node.id) ? "#9d2c17" : "#ffffff",
+                borderWidth: weakIds.has(node.id) ? 3 : 1
+              }
+            };
+          })
+        }]
+      });
+    }
+    renderPathInsight();
   });
 
   window.addEventListener("resize", () => {

@@ -254,7 +254,7 @@ export function answerQuestion(kb, question, options = {}) {
 
 function makeDirectConclusion(question, evidence) {
   if (/tcp|握手|三次/.test(question.toLowerCase())) {
-    return "TCP 三次握手的重点不是“多发一次包”，而是确认双方收发能力与初始序列号同步，从而降低连接状态不一致的风险。";
+    return "TCP 三次握手的重点不是「多发一次包」，而是确认双方收发能力与初始序列号同步，从而降低连接状态不一致的风险。";
   }
   if (/rag|检索|引用/.test(question.toLowerCase())) {
     return "RAG 的价值在于先找资料、再生成回答，并把引用片段暴露给用户检查可信度。";
@@ -279,7 +279,7 @@ export function summarizeKnowledgeBase(kb) {
   const examPoints = keyPoints.slice(0, 5).map((term, index) => ({
     id: index + 1,
     title: `考点 ${index + 1}: ${term}`,
-    prompt: `解释“${term}”在资料中的作用，并举一个应用场景。`
+    prompt: `解释"${term}"在资料中的作用，并举一个应用场景。`
   }));
 
   return {
@@ -360,6 +360,130 @@ function uniqueTermsFromText(text, limit = 10) {
     .slice(0, limit);
 }
 
+function _buildPhraseGraphData(kb) {
+  const allText = (kb?.chunks || []).map(function(c) { return c.text; }).join(" ");
+  const phrases = _extractPhrases(allText, 2, 5);
+  const stopSet = new Set([...STOP_WORDS]);
+  const seedPhrases = phrases
+    .filter(function(p) { var phrase = p[0]; var freq = p[1]; return phrase.length >= 2 && freq >= 2 && !stopSet.has(phrase); })
+    .slice(0, 20);
+
+  const categories = [
+    { name: "核心概念", itemStyle: { color: "#FF6BA8" } },
+    { name: "RAG 流程", itemStyle: { color: "#5DDEC9" } },
+    { name: "课程概念", itemStyle: { color: "#7C5CFF" } },
+    { name: "学习行为", itemStyle: { color: "#FFCC5C" } },
+    { name: "技术要点", itemStyle: { color: "#67E8F9" } }
+  ];
+
+  const nodes = seedPhrases.map(function(entry) {
+    var phrase = entry[0];
+    var freq = entry[1];
+    var categoryName = inferCategory(phrase);
+    var chunkHits = (kb?.chunks || []).filter(function(c) { return (c.text || "").includes(phrase); });
+    var bestChunk = chunkHits[0];
+    var summary = bestChunk ? _chunkContextSummary(bestChunk, phrase) : phrase + " 是当前资料中的知识点。";
+    return {
+      id: slugifyConcept(phrase),
+      name: phrase,
+      type: "core_concept",
+      category: categoryName,
+      summary: summary,
+      keywords: [phrase],
+      sourceChunkIds: chunkHits.slice(0, 4).map(function(c) { return c.id; }),
+      symbolSize: Math.min(68, 30 + freq * 5),
+      value: freq,
+      importance: Math.min(1, freq / 12),
+      weak: false,
+      mastery: 0.8,
+      sources: chunkHits.slice(0, 3).map(function(c) { return { source: c.source, chunkIndex: c.chunkIndex, page: c.page }; })
+    };
+  });
+
+  var nodeMap = Object.fromEntries(nodes.map(function(n) { return [n.id, n]; }));
+  var linkSet = new Set();
+  var links = [];
+
+  for (var ci = 0; ci < (kb?.chunks || []).length; ci++) {
+    var chunk = (kb?.chunks || [])[ci];
+    var chunkNodes = nodes.filter(function(n) { return (chunk.text || "").includes(n.name); });
+    var ids = chunkNodes.map(function(n) { return n.id; }).slice(0, 6);
+
+    for (var i = 0; i < ids.length; i++) {
+      for (var j = i + 1; j < Math.min(i + 3, ids.length); j++) {
+        if (ids[i] === ids[j]) continue;
+        var key = ids[i] + "|" + ids[j];
+        if (linkSet.has(key)) continue;
+        linkSet.add(key);
+        var rel = _inferRelation(nodeMap[ids[i]], nodeMap[ids[j]], [chunk]);
+        links.push({
+          id: "edge-" + ids[i] + "-" + ids[j],
+          source: ids[i], target: ids[j],
+          type: rel.type, label: rel.label, value: rel.label,
+          weight: rel.type === "frequent_cooccur" ? 2 : 1,
+          sourceChunkId: chunk.id
+        });
+      }
+    }
+  }
+
+  // Fallback same-category links
+  if (links.length < Math.max(2, nodes.length - 1)) {
+    var byCategory = {};
+    for (var ni = 0; ni < nodes.length; ni++) {
+      var cat = nodes[ni].category || "核心概念";
+      if (!byCategory[cat]) byCategory[cat] = [];
+      byCategory[cat].push(nodes[ni]);
+    }
+    for (var ck = 0; ck < Object.keys(byCategory).length; ck++) {
+      var catKey = Object.keys(byCategory)[ck];
+      var catNodes = byCategory[catKey];
+      for (var ci2 = 0; ci2 < catNodes.length - 1; ci2++) {
+        var ckey = catNodes[ci2].id + "|" + catNodes[ci2 + 1].id;
+        if (!linkSet.has(ckey)) {
+          linkSet.add(ckey);
+          links.push({
+            id: "edge-cat-" + catNodes[ci2].id + "-" + catNodes[ci2 + 1].id,
+            source: catNodes[ci2].id, target: catNodes[ci2 + 1].id,
+            type: "same_category", label: "同类概念", value: "同类概念", weight: 1
+          });
+        }
+      }
+    }
+  }
+
+  // Final chain fallback
+  if (links.length < nodes.length - 1) {
+    for (var ni2 = 0; ni2 < nodes.length - 1; ni2++) {
+      var ckey2 = nodes[ni2].id + "|" + nodes[ni2 + 1].id;
+      if (!linkSet.has(ckey2)) {
+        linkSet.add(ckey2);
+        links.push({
+          id: "edge-chain-" + ni2,
+          source: nodes[ni2].id, target: nodes[ni2 + 1].id,
+          type: "related", label: "知识链", value: "知识链", weight: 1
+        });
+      }
+    }
+  }
+
+  return {
+    engine: "KnowBook RAG-Phrase GraphRAG JSON",
+    mode: "auto_phrase",
+    modeLabel: "知识概念图谱",
+    detection: { mode: "auto_phrase", strategy: "phrase_fallback", reason: "从资料中提取关键短语构建概念关系图谱。" },
+    allowedNodeTypes: ["core_concept"],
+    allowedRelationTypes: ["frequent_cooccur", "cooccur", "same_category", "leads_to", "depends_on", "related"],
+    categories: categories,
+    nodes: nodes,
+    links: links.slice(0, 40)
+  };
+}
+
+function _buildPhraseGraph(kb) {
+  return _finalizeGraph(_buildPhraseGraphData(kb), kb);
+}
+
 function _finalizeGraph(graph, kb) {
   const dynNodes = _generateDynamicNodes(kb);
   const mergedNodes = _mergeDynamicNodes(graph.nodes || [], dynNodes);
@@ -398,6 +522,22 @@ export function extractKnowledgeGraph(kb, options = {}) {
       depthProfile: ["entry_component", "data_access", "service_api", "storage", "styling", "runtime"],
       pathSkeleton: "入口组件 -> 数据访问 -> 服务/API -> 存储/样式/运行环境",
       entityTypes: ["框架组件", "数据库访问", "API 接口", "样式系统"]
+    },
+    network_protocol: {
+      label: "网络协议与通信图谱",
+      nodeTypes: ["protocol", "mechanism", "problem", "solution", "tradeoff", "application"],
+      relationTypes: ["solves", "contrasts_with", "depends_on", "extends", "optimizes", "guarantees"],
+      depthProfile: ["problem", "mechanism", "protocol", "solution", "application"],
+      pathSkeleton: "问题场景 -> 协议机制 -> 解决方案 -> 应用场景",
+      entityTypes: ["协议名称", "通信机制", "设计取舍", "应用层协议"]
+    },
+    ai_rag_knowledge: {
+      label: "AI与RAG知识图谱",
+      nodeTypes: ["core_concept", "technique", "problem", "evaluation", "application"],
+      relationTypes: ["solves", "improves", "depends_on", "evaluated_by", "applied_to", "contrasts_with"],
+      depthProfile: ["problem", "core_concept", "technique", "evaluation", "application"],
+      pathSkeleton: "核心问题 -> 基础概念 -> 技术方案 -> 评估方法 -> 应用场景",
+      entityTypes: ["AI概念", "技术方法", "评估指标", "应用领域"]
     }
   };
   const score = (patterns) => patterns.reduce((sum, pattern) => sum + (pattern.test(text) ? 1 : 0), 0);
@@ -407,26 +547,35 @@ export function extractKnowledgeGraph(kb, options = {}) {
         label: templates[graphMode]?.label ?? templates.algorithm_problem_solution.label,
         strategy: "manual_override",
         scores: {},
-        reason: `Forced to ${graphMode}.`
+        reason: "Forced to " + graphMode + "."
       }
     : (() => {
         const scores = {
-          algorithm_problem_solution: score([/\brmq\b/i, /st表/i, /稀疏表/i, /前缀和/i, /静态区间/i, /线段树/i]),
-          systems_layered: score([/csapp/i, /指针/i, /虚拟内存/i, /\bmmu\b/i, /缺页/i, /内核/i]),
-          fullstack_component_dependency: score([/next\.js/i, /server component/i, /prisma/i, /tailwind/i, /route handler/i, /\bapi\b/i])
+          network_protocol: score([/\btcp\b/i, /\budp\b/i, /\bhttp\b/i, /\bdns\b/i, /三次握手/i, /四次挥手/i, /拥塞控制/i, /流量控制/i, /传输层/i, /应用层/i, /\bip\b/i, /数据包/i, /端口/i, /套接字/i, /\bsocket\b/i]),
+          algorithm_problem_solution: score([/\brmq\b/i, /st表/i, /稀疏表/i, /前缀和/i, /静态区间/i, /线段树/i, /动态规划/i, /贪心/i, /回溯/i, /图论/i, /排序算法/i, /时间复杂度/i, /空间复杂度/i]),
+          systems_layered: score([/csapp/i, /指针/i, /虚拟内存/i, /\bmmu\b/i, /缺页/i, /内核/i, /操作系统/i, /进程/i, /线程/i, /死锁/i, /文件系统/i, /中断/i]),
+          fullstack_component_dependency: score([/next\.js/i, /server component/i, /prisma/i, /tailwind/i, /route handler/i, /\bapi\b/i, /\breact\b/i, /\bvue\b/i, /前端/i, /后端/i, /数据库/i, /\bdocker\b/i]),
+          ai_rag_knowledge: score([/\brag\b/i, /\bllm\b/i, /\bgpt\b/i, /检索增强/i, /大模型/i, /向量数据库/i, /\bembedding\b/i, /\bprompt\b/i, /生成式/i, /\btransformer\b/i, /机器学习/i, /深度学习/i, /神经网络/i, /\bchunk\b/i, /引用来源/i, /幻觉/i])
         };
-        let mode = Object.entries(scores).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "algorithm_problem_solution";
-        if (!scores[mode]) mode = "algorithm_problem_solution";
+        var entries = Object.entries(scores).sort(function(a, b) { return b[1] - a[1]; });
+        var best = entries[0];
+        var mode = best[1] > 0 ? best[0] : "auto_phrase";
         return {
-          mode,
-          label: templates[mode].label,
-          strategy: "auto_detected",
-          scores,
-          reason: `Detected from material keywords with top score ${scores[mode] ?? 0}.`
+          mode: mode,
+          label: (templates[mode] || {}).label || "知识概念图谱",
+          strategy: best[1] > 0 ? "auto_detected" : "phrase_fallback",
+          scores: scores,
+          reason: best[1] > 0
+            ? ("从资料关键词中检测到最佳匹配：「" + (templates[mode] || {}).label + "」，得分 " + best[1])
+            : "未匹配到特定领域模板，使用通用知识概念图。"
         };
       })();
   const mode = detection.mode;
-  const template = templates[mode] ?? templates.algorithm_problem_solution;
+  // When no template matches, skip template-based graph building entirely
+  if (mode === "auto_phrase" || !templates[mode]) {
+    return _buildPhraseGraph(kb);
+  }
+  const template = templates[mode];
   const findChunkIds = (aliases) => (kb?.chunks ?? [])
     .filter((chunk) => aliases.some((alias) => String(chunk.text ?? "").toLowerCase().includes(String(alias).toLowerCase())))
     .slice(0, 4)
@@ -510,6 +659,19 @@ export function extractKnowledgeGraph(kb, options = {}) {
       ]
     }, kb);
   }
+  // For newer template modes without hardcoded nodes, use phrase-based graph with template metadata
+  if (mode === "network_protocol" || mode === "ai_rag_knowledge") {
+    var phraseGraph = _buildPhraseGraphData(kb);
+    phraseGraph.mode = mode;
+    phraseGraph.modeLabel = template.label;
+    phraseGraph.detection = detection;
+    phraseGraph.depthProfile = template.depthProfile;
+    phraseGraph.allowedNodeTypes = template.nodeTypes;
+    phraseGraph.allowedRelationTypes = template.relationTypes;
+    phraseGraph.categories = [{ name: "核心概念" }].concat(template.nodeTypes.map(function(name) { return { name: name }; }));
+    phraseGraph.metadata = { pathSkeleton: template.pathSkeleton, ragflowGuidance: { entityTypes: template.entityTypes, relationDictionary: template.relationTypes } };
+    return _finalizeGraph(phraseGraph, kb);
+  }
   if (mode === "algorithm_problem_solution" && (detection.strategy === "manual_override" || (detection.scores || {})[mode] > 0)) {
     return _finalizeGraph({
     engine: "KnowBook template-driven GraphRAG JSON",
@@ -546,106 +708,6 @@ export function extractKnowledgeGraph(kb, options = {}) {
     ]
   }, kb);
   }
-  const allText = (kb?.chunks ?? []).map(c => c.text).join(" ");
-  const phrases = _extractPhrases(allText, 2, 5);
-  const stopSet = new Set([...STOP_WORDS]);
-  const seedPhrases = phrases
-    .filter(([p, f]) => p.length >= 2 && f >= 2 && !stopSet.has(p))
-    .slice(0, 20);
-
-  const categories = [
-    { name: "核心概念", itemStyle: { color: "#FF6BA8" } },
-    { name: "RAG 流程", itemStyle: { color: "#5DDEC9" } },
-    { name: "课程概念", itemStyle: { color: "#7C5CFF" } },
-    { name: "学习行为", itemStyle: { color: "#FFCC5C" } },
-    { name: "技术要点", itemStyle: { color: "#67E8F9" } }
-  ];
-
-  const nodes = seedPhrases.map(([phrase, freq]) => {
-    const categoryName = inferCategory(phrase);
-    const chunkHits = (kb?.chunks || []).filter(c => (c.text || "").includes(phrase));
-    const bestChunk = chunkHits[0];
-    const summary = bestChunk ? _chunkContextSummary(bestChunk, phrase) : phrase + " 是当前资料中的知识点。";
-    return {
-      id: slugifyConcept(phrase),
-      name: phrase,
-      type: "core_concept",
-      category: categoryName,
-      summary: summary,
-      keywords: [phrase],
-      sourceChunkIds: chunkHits.slice(0, 4).map(c => c.id),
-      symbolSize: Math.min(68, 30 + freq * 5),
-      value: freq,
-      importance: Math.min(1, freq / 12),
-      weak: false,
-      mastery: 0.8,
-      sources: chunkHits.slice(0, 3).map(c => ({
-        source: c.source,
-        chunkIndex: c.chunkIndex,
-        page: c.page
-      }))
-    };
-  });
-
-  const nodeMap = Object.fromEntries(nodes.map(n => [n.id, n]));
-  const linkSet = new Set();
-  const links = [];
-
-  for (const chunk of kb?.chunks || []) {
-    const chunkNodes = nodes.filter(n => (chunk.text || "").includes(n.name));
-    const ids = chunkNodes.map(n => n.id).slice(0, 6);
-
-    for (let i = 0; i < ids.length; i++) {
-      for (let j = i + 1; j < Math.min(i + 3, ids.length); j++) {
-        if (ids[i] === ids[j]) continue;
-        const key = ids[i] + "|" + ids[j];
-        if (linkSet.has(key)) continue;
-        linkSet.add(key);
-
-        const rel = _inferRelation(nodeMap[ids[i]], nodeMap[ids[j]], [chunk]);
-        links.push({
-          id: "edge-" + ids[i] + "-" + ids[j],
-          source: ids[i],
-          target: ids[j],
-          type: rel.type,
-          label: rel.label,
-          value: rel.label,
-          weight: rel.type === "frequent_cooccur" ? 2 : 1,
-          sourceChunkId: chunk.id
-        });
-      }
-    }
-  }
-
-  if (nodes.length > 1 && links.length < nodes.length - 1) {
-    for (let index = 0; index < nodes.length - 1; index += 1) {
-      const key = nodes[index].id + "|" + nodes[index + 1].id;
-      if (!linkSet.has(key)) {
-        const rel = _inferRelation(nodes[index], nodes[index + 1], []);
-        links.push({
-          id: "edge-path-" + index,
-          source: nodes[index].id,
-          target: nodes[index + 1].id,
-          type: rel.type,
-          label: "学习路径",
-          value: "学习路径",
-          weight: 1
-        });
-      }
-    }
-  }
-
-  return _finalizeGraph({
-    engine: "KnowBook RAG-Phrase GraphRAG JSON",
-    mode: "auto_phrase",
-    modeLabel: "知识概念图谱",
-    detection: { mode: "auto_phrase", strategy: "auto_detected", reason: "从资料中提取关键短语构建概念关系图谱。" },
-    allowedNodeTypes: ["core_concept"],
-    allowedRelationTypes: ["frequent_cooccur", "cooccur", "same_category", "leads_to", "depends_on", "related"],
-    categories,
-    nodes,
-    links: links.slice(0, 40)
-  }, kb);
 }
 
 export function highlightKnowledgePath(graph, answerResult, question = "") {
@@ -679,55 +741,102 @@ export function generateTargetedExercises(kb, graph, path, count = 3) {
     .filter(Boolean)
     .slice(0, count);
 
-  const templates = [
-    (node) => `请解释“${node.name}”在当前资料中的作用，并写出一个引用线索。`,
-    (node) => `围绕“${node.name}”设计一道考试简答题的答题要点。`,
-    (node) => `如果你答错了“${node.name}”，下一步应该复习哪些相邻概念？`
-  ];
+  if (!focusNodes.length) return [];
 
   return focusNodes.map((node, index) => {
-    const sourceChunk = (kb?.chunks ?? []).find((chunk) => chunk.tokens.includes(node.name));
-    const expectedKeywords = uniqueTermsFromText(`${node.name} ${sourceChunk?.text ?? ""}`, 6);
+    const sourceChunk = (kb?.chunks ?? []).find((chunk) => chunk.tokens.includes(node.name))
+      || (kb?.chunks ?? []).find((chunk) => (chunk.text || "").includes(node.name))
+      || (kb?.chunks ?? [])[0];
+
+    const chunkText = sourceChunk?.text ?? "";
+    const ctxSentence = firstSentence(chunkText);
+    const evidenceQuote = ctxSentence.length > 30 ? ctxSentence : chunkText.slice(0, 80);
+
+    // Generate questions based on actual document content
+    const questionTemplates = [
+      function() {
+        return "资料中提到「" + evidenceQuote + "」，请用自己的话解释这段内容的核心含义，并说明它在整体知识体系中的位置。";
+      },
+      function() {
+        var neighbors = (graph.links || [])
+          .filter(function(l) { return l.source === node.id || l.target === node.id; })
+          .map(function(l) { return l.source === node.id ? l.target : l.source; })
+          .slice(0, 3);
+        var neighborNames = neighbors.map(function(id) {
+          var n = graph.nodes.find(function(nd) { return nd.id === id; });
+          return n ? n.name : "";
+        }).filter(Boolean);
+        if (neighborNames.length) {
+          return "「" + node.name + "」与 " + neighborNames.join("、") + " 存在关联。请结合资料内容，分析它们之间的关系，并各举一个资料中的例子。";
+        }
+        return "请结合上传资料的具体内容，详细分析「" + node.name + "」的含义、应用场景和资料中给出的实例。";
+      },
+      function() {
+        return "根据上传资料中关于「" + node.name + "」的论述，如果让你出一道考试题来考察对这个知识点的理解，你会怎么出题？请写出题目和参考答案要点（必须引用资料原文）。";
+      },
+      function() {
+        return "资料中说「" + evidenceQuote.slice(0, 50) + "…」，你认为作者为什么这样表述？如果要补充一个反例或边界条件，你会补充什么？";
+      }
+    ];
+
+    const expectedKeywords = uniqueTermsFromText(node.name + " " + chunkText.slice(0, 200), 6);
+
     return {
-      id: `target-${index + 1}`,
+      id: "target-" + (index + 1),
       nodeId: node.id,
       nodeName: node.name,
       difficulty: index === 0 ? "basic" : index === 1 ? "medium" : "hard",
-      question: templates[index % templates.length](node),
+      question: questionTemplates[index % questionTemplates.length](),
       expectedKeywords: expectedKeywords.length ? expectedKeywords : [node.name],
-      reference: firstSentence(sourceChunk?.text ?? node.name),
-      source: sourceChunk?.source ?? "当前知识图谱"
+      reference: evidenceQuote,
+      source: sourceChunk?.source ?? "当前知识图谱",
+      sourceChunkId: sourceChunk?.id ?? ""
     };
   });
 }
 
 export function gradeTargetedExercises(exercises, answers) {
   const feedback = exercises.map((exercise) => {
-    const answerTerms = new Set(tokenize(answers[exercise.id] || ""));
+    const userAnswer = (answers[exercise.id] || "").trim();
+    const answerTerms = new Set(tokenize(userAnswer));
     const matched = exercise.expectedKeywords.filter((keyword) => answerTerms.has(keyword));
     const mastery = exercise.expectedKeywords.length
-      ? matched.length / exercise.expectedKeywords.length
-      : 0;
+      ? Math.min(1, matched.length / Math.max(1, exercise.expectedKeywords.length))
+      : (userAnswer.length >= 10 ? 0.4 : 0);
+
+    // Generate specific, actionable feedback
+    var comment;
+    if (!userAnswer) {
+      comment = "未作答。建议回到资料中阅读关于「" + exercise.nodeName + "」的原文片段，再尝试作答。";
+    } else if (mastery >= 0.7) {
+      comment = "回答质量较高，覆盖了「" + matched.join("、") + "」等关键点。保持这个理解深度，可以尝试给同学讲解这个知识点以巩固。";
+    } else if (mastery >= 0.4) {
+      var missingKw = exercise.expectedKeywords.filter(function(k) { return !answerTerms.has(k); });
+      comment = "回答部分正确，但遗漏了关键概念「" + (missingKw.slice(0, 3).join("、")) + "」。建议回看资料原文片段补充这些要点。";
+    } else if (userAnswer.length >= 10) {
+      comment = "回答偏离了资料核心内容。资料中相关片段是：「" + exercise.reference.slice(0, 80) + "…」，请对照原文重新组织答案。";
+    } else {
+      comment = "回答过于简略，请写出完整句子，并尽量使用资料中的术语和表述。";
+    }
+
     return {
       id: exercise.id,
       nodeId: exercise.nodeId,
       nodeName: exercise.nodeName,
       mastery: Number(mastery.toFixed(2)),
       correct: mastery >= 0.35,
-      matched,
-      comment: mastery >= 0.35
-        ? "该节点掌握度尚可，可以继续练习相邻节点。"
-        : "该节点偏薄弱，建议回看引用片段并补齐关键词。"
+      matched: matched,
+      comment: comment
     };
   });
-  const nodeMastery = Object.fromEntries(feedback.map((item) => [item.nodeId, item.mastery]));
 
+  const nodeMastery = Object.fromEntries(feedback.map(function(item) { return [item.nodeId, item.mastery]; }));
   return {
     total: exercises.length,
-    score: feedback.filter((item) => item.correct).length,
-    weakNodeIds: feedback.filter((item) => item.mastery < 0.6).map((item) => item.nodeId),
-    nodeMastery,
-    feedback
+    score: feedback.filter(function(item) { return item.correct; }).length,
+    weakNodeIds: feedback.filter(function(item) { return item.mastery < 0.6; }).map(function(item) { return item.nodeId; }),
+    nodeMastery: nodeMastery,
+    feedback: feedback
   };
 }
 
@@ -743,8 +852,8 @@ export function generateStudyPlan(kb, { goal = "期末复习", days = 5, level =
       title: `Day ${index + 1}: ${topic}`,
       focus: `${goal} / ${level}`,
       tasks: [
-        `阅读并标注与“${topic}”相关的资料片段`,
-        `完成 2 道围绕“${topic}”的简答题`,
+        `阅读并标注与"${topic}"相关的资料片段`,
+        `完成 2 道围绕"${topic}"的简答题`,
         index % 2 === 0 ? "整理一条可复述的引用来源" : "复盘上一轮错题并补充答案关键词"
       ],
       minutes: 35 + (index % 3) * 10
