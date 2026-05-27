@@ -431,21 +431,28 @@ export function extractKnowledgeGraph(kb, options = {}) {
     .filter((chunk) => aliases.some((alias) => String(chunk.text ?? "").toLowerCase().includes(String(alias).toLowerCase())))
     .slice(0, 4)
     .map((chunk) => chunk.id);
-  const makeNode = (name, type, aliases, metadata = {}) => ({
-    id: slugifyConcept(name),
-    name,
-    type,
-    category: type,
-    summary: `${name} is a graph node extracted from the current material.`,
-    keywords: [...new Set([name, ...aliases])],
-    sourceChunkIds: findChunkIds(aliases),
-    importance: 1,
-    symbolSize: 48,
-    value: Math.max(1, findChunkIds(aliases).length),
-    weak: false,
-    mastery: 0.82,
-    metadata
-  });
+  const makeNode = (name, type, aliases, metadata = {}) => {
+    const ids = findChunkIds(aliases);
+    const bestChunk = (kb?.chunks ?? []).find(c => ids.includes(c.id));
+    const summary = bestChunk
+      ? _chunkContextSummary(bestChunk, name)
+      : (metadata?.description || name + " 是当前知识图谱中的节点。");
+    return {
+      id: slugifyConcept(name),
+      name,
+      type,
+      category: type,
+      summary,
+      keywords: [...new Set([name, ...aliases])],
+      sourceChunkIds: ids,
+      importance: 1,
+      symbolSize: 48,
+      value: Math.max(1, ids.length),
+      weak: false,
+      mastery: 0.82,
+      metadata
+    };
+  };
   const makeLink = (source, target, type, label) => ({
     id: `edge-${slugifyConcept(source)}-${slugifyConcept(target)}-${type}`,
     source: slugifyConcept(source),
@@ -539,50 +546,72 @@ export function extractKnowledgeGraph(kb, options = {}) {
     ]
   }, kb);
   }
-  const summary = summarizeKnowledgeBase(kb);
-  const seedTerms = new Set([
-    ...summary.keyPoints,
-    ...uniqueTermsFromText((kb?.chunks ?? []).map((chunk) => chunk.text).join("\n"), 18)
-  ]);
+  const allText = (kb?.chunks ?? []).map(c => c.text).join(" ");
+  const phrases = _extractPhrases(allText, 2, 5);
+  const stopSet = new Set([...STOP_WORDS]);
+  const seedPhrases = phrases
+    .filter(([p, f]) => p.length >= 2 && f >= 2 && !stopSet.has(p))
+    .slice(0, 20);
 
-  const categories = ["核心概念", "RAG 流程", "课程概念", "学习行为"].map((name) => ({ name }));
-  const nodes = [...seedTerms].slice(0, 18).map((term) => {
-    const categoryName = inferCategory(term);
-    const chunkHits = (kb?.chunks ?? []).filter((chunk) => chunk.tokens.includes(term));
+  const categories = [
+    { name: "核心概念", itemStyle: { color: "#FF6BA8" } },
+    { name: "RAG 流程", itemStyle: { color: "#5DDEC9" } },
+    { name: "课程概念", itemStyle: { color: "#7C5CFF" } },
+    { name: "学习行为", itemStyle: { color: "#FFCC5C" } },
+    { name: "技术要点", itemStyle: { color: "#67E8F9" } }
+  ];
+
+  const nodes = seedPhrases.map(([phrase, freq]) => {
+    const categoryName = inferCategory(phrase);
+    const chunkHits = (kb?.chunks || []).filter(c => (c.text || "").includes(phrase));
+    const bestChunk = chunkHits[0];
+    const summary = bestChunk ? _chunkContextSummary(bestChunk, phrase) : phrase + " 是当前资料中的知识点。";
     return {
-      id: slugifyConcept(term),
-      name: term,
+      id: slugifyConcept(phrase),
+      name: phrase,
+      type: "core_concept",
       category: categoryName,
-      symbolSize: Math.min(62, 28 + chunkHits.length * 8),
-      value: Math.max(1, chunkHits.length),
+      summary: summary,
+      keywords: [phrase],
+      sourceChunkIds: chunkHits.slice(0, 4).map(c => c.id),
+      symbolSize: Math.min(68, 30 + freq * 5),
+      value: freq,
+      importance: Math.min(1, freq / 12),
       weak: false,
-      mastery: 0.82,
-      sources: chunkHits.slice(0, 3).map((chunk) => ({
-        source: chunk.source,
-        chunkIndex: chunk.chunkIndex,
-        page: chunk.page
+      mastery: 0.8,
+      sources: chunkHits.slice(0, 3).map(c => ({
+        source: c.source,
+        chunkIndex: c.chunkIndex,
+        page: c.page
       }))
     };
   });
 
+  const nodeMap = Object.fromEntries(nodes.map(n => [n.id, n]));
+  const linkSet = new Set();
   const links = [];
-  for (const chunk of kb?.chunks ?? []) {
-    const chunkNodeIds = nodes
-      .filter((node) => chunk.tokens.includes(node.name))
-      .map((node) => node.id)
-      .slice(0, 5);
 
-    for (let index = 0; index < chunkNodeIds.length - 1; index += 1) {
-      const source = chunkNodeIds[index];
-      const target = chunkNodeIds[index + 1];
-      if (source !== target && !links.some((link) => link.source === source && link.target === target)) {
+  for (const chunk of kb?.chunks || []) {
+    const chunkNodes = nodes.filter(n => (chunk.text || "").includes(n.name));
+    const ids = chunkNodes.map(n => n.id).slice(0, 6);
+
+    for (let i = 0; i < ids.length; i++) {
+      for (let j = i + 1; j < Math.min(i + 3, ids.length); j++) {
+        if (ids[i] === ids[j]) continue;
+        const key = ids[i] + "|" + ids[j];
+        if (linkSet.has(key)) continue;
+        linkSet.add(key);
+
+        const rel = _inferRelation(nodeMap[ids[i]], nodeMap[ids[j]], [chunk]);
         links.push({
-          id: `edge-${source}-${target}`,
-          source,
-          target,
-          value: "相关",
-          sourceChunkId: chunk.id,
-          lineStyle: { width: 1.8 }
+          id: "edge-" + ids[i] + "-" + ids[j],
+          source: ids[i],
+          target: ids[j],
+          type: rel.type,
+          label: rel.label,
+          value: rel.label,
+          weight: rel.type === "frequent_cooccur" ? 2 : 1,
+          sourceChunkId: chunk.id
         });
       }
     }
@@ -590,21 +619,32 @@ export function extractKnowledgeGraph(kb, options = {}) {
 
   if (nodes.length > 1 && links.length < nodes.length - 1) {
     for (let index = 0; index < nodes.length - 1; index += 1) {
-      links.push({
-        id: `edge-fallback-${index}`,
-        source: nodes[index].id,
-        target: nodes[index + 1].id,
-        value: "学习路径",
-        lineStyle: { width: 1.2 }
-      });
+      const key = nodes[index].id + "|" + nodes[index + 1].id;
+      if (!linkSet.has(key)) {
+        const rel = _inferRelation(nodes[index], nodes[index + 1], []);
+        links.push({
+          id: "edge-path-" + index,
+          source: nodes[index].id,
+          target: nodes[index + 1].id,
+          type: rel.type,
+          label: "学习路径",
+          value: "学习路径",
+          weight: 1
+        });
+      }
     }
   }
 
   return _finalizeGraph({
-    engine: "RAGFlow-style GraphRAG JSON",
+    engine: "KnowBook RAG-Phrase GraphRAG JSON",
+    mode: "auto_phrase",
+    modeLabel: "知识概念图谱",
+    detection: { mode: "auto_phrase", strategy: "auto_detected", reason: "从资料中提取关键短语构建概念关系图谱。" },
+    allowedNodeTypes: ["core_concept"],
+    allowedRelationTypes: ["frequent_cooccur", "cooccur", "same_category", "leads_to", "depends_on", "related"],
     categories,
     nodes,
-    links: links.slice(0, 32)
+    links: links.slice(0, 40)
   }, kb);
 }
 
@@ -1080,6 +1120,79 @@ export function buildSummaryFromDocuments(kb) {
 
 // ── DYNAMIC GRAPH NODE GENERATION ──
 
+function _extractPhrases(text, minLen, maxLen) {
+  const clean = text.replace(/[#>*`_\-\[\]()\n\r]/g, " ");
+  const tokens = tokenize(clean).filter(function(t) {
+    return t.length >= 2 && !/^\d+$/.test(t) && t.length <= 12;
+  });
+
+  // Count individual token frequency
+  var freq = new Map();
+  for (var i = 0; i < tokens.length; i++) {
+    var t = tokens[i];
+    freq.set(t, (freq.get(t) || 0) + 1);
+  }
+
+  // Also count token bigrams (adjacent pairs) — these capture meaningful multi-word concepts
+  for (var i = 0; i < tokens.length - 1; i++) {
+    var bg = tokens[i] + tokens[i + 1];
+    if (bg.length <= 10) {
+      freq.set(bg, (freq.get(bg) || 0) + 1);
+    }
+  }
+
+  // Extract longer meaningful sequences from sentences
+  var sentences = clean.split(/[。！？!?；;，,\n]+/).filter(Boolean);
+  for (var s = 0; s < sentences.length; s++) {
+    var sent = sentences[s].trim();
+    if (sent.length < 4) continue;
+    // Extract CJK 3-gram and 4-gram phrases from each sentence
+    var chars = [];
+    for (var c = 0; c < sent.length; c++) {
+      var ch = sent[c];
+      if (/[一-龥a-zA-Z0-9]/.test(ch)) chars.push(ch);
+    }
+    for (var len = 4; len >= 2; len--) {
+      for (var start = 0; start + len <= chars.length; start++) {
+        var phrase = chars.slice(start, start + len).join("");
+        if (phrase.length >= 2 && !/^\d+$/.test(phrase) && phrase.length <= 10) {
+          freq.set(phrase, (freq.get(phrase) || 0) + 1);
+        }
+      }
+    }
+  }
+
+  return [...freq.entries()].sort(function(a, b) { return b[1] - a[1]; });
+}
+
+function _chunkContextSummary(chunk, term) {
+  const text = chunk.text || "";
+  const idx = text.indexOf(term);
+  if (idx < 0) return term + " 是资料中的关键概念。";
+  const start = Math.max(0, idx - 12);
+  const end = Math.min(text.length, idx + term.length + 60);
+  let snippet = text.slice(start, end).trim();
+  if (start > 0) snippet = "…" + snippet;
+  if (end < text.length) snippet = snippet + "…";
+  return snippet;
+}
+
+function _inferRelation(srcNode, tgtNode, sharedChunks) {
+  const srcType = srcNode.category || srcNode.type || "";
+  const tgtType = tgtNode.category || tgtNode.type || "";
+  if (srcType === tgtType && srcType !== "核心概念") return { type: "same_category", label: "同类" };
+  if (sharedChunks.length >= 2) return { type: "frequent_cooccur", label: "紧密关联" };
+  if (sharedChunks.length >= 1) return { type: "cooccur", label: "关联" };
+  const depthTypes = ["scenario", "thinking_model", "solution", "implementation", "complexity_boundary"];
+  const srcDepth = depthTypes.indexOf(srcType);
+  const tgtDepth = depthTypes.indexOf(tgtType);
+  if (srcDepth >= 0 && tgtDepth >= 0) {
+    if (tgtDepth > srcDepth) return { type: "leads_to", label: "递进" };
+    if (tgtDepth < srcDepth) return { type: "depends_on", label: "依赖" };
+  }
+  return { type: "related", label: "相关" };
+}
+
 function _templateDefaultNodeNames() {
   return new Set([
     "静态区间查询", "二维 RMQ 问题", "静态预处理 + 常数时间查询", "ST表", "二维前缀和", "线段树",
@@ -1090,31 +1203,33 @@ function _templateDefaultNodeNames() {
 }
 
 function _generateDynamicNodes(kb) {
-  const allTerms = new Map();
-  (kb?.chunks || []).forEach(chunk => {
-    (chunk.tokens || []).forEach(term => {
-      if (term.length >= 2 && !STOP_WORDS.has(term)) {
-        allTerms.set(term, (allTerms.get(term) || 0) + 1);
-      }
-    });
-  });
+  const allText = (kb?.chunks || []).map(c => c.text).join(" ");
+  const phrases = _extractPhrases(allText, 2, 5);
   const templateNames = _templateDefaultNodeNames();
-  return [...allTerms.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .filter(([term]) => !templateNames.has(term.toLowerCase()) && allTerms.get(term) >= 2)
-    .slice(0, 10)
-    .map(([term, freq]) => {
-      const chunkHits = (kb?.chunks || []).filter(c => c.tokens.includes(term));
+  const stopSet = new Set([...STOP_WORDS]);
+
+  return phrases
+    .filter(([phrase, freq]) => {
+      if (phrase.length < 2 || freq < 2) return false;
+      if (templateNames.has(phrase.toLowerCase())) return false;
+      if (stopSet.has(phrase)) return false;
+      return true;
+    })
+    .slice(0, 12)
+    .map(([phrase, freq]) => {
+      const chunkHits = (kb?.chunks || []).filter(c => (c.text || "").includes(phrase));
+      const bestChunk = chunkHits[0];
+      const summary = bestChunk ? _chunkContextSummary(bestChunk, phrase) : phrase + " 是当前资料中的知识点。";
       return {
-        id: slugifyConcept(term),
-        name: term,
+        id: slugifyConcept(phrase),
+        name: phrase,
         type: "core_concept",
-        category: inferCategory(term),
-        summary: term + " is extracted from uploaded materials (appears " + freq + " times).",
-        keywords: [term],
+        category: inferCategory(phrase),
+        summary: summary,
+        keywords: [phrase],
         sourceChunkIds: chunkHits.slice(0, 4).map(c => c.id),
         importance: Math.min(1, freq / 10),
-        symbolSize: Math.min(58, 28 + freq * 3),
+        symbolSize: Math.min(64, 30 + freq * 4),
         value: freq,
         weak: false,
         mastery: 0.75
@@ -1129,16 +1244,86 @@ function _mergeDynamicNodes(existingNodes, dynamicNodes) {
 
 function _buildDynamicLinks(nodes, kb) {
   const links = [];
-  const nodeNames = nodes.map(n => n.name);
+  const nodeMap = Object.fromEntries(nodes.map(n => [n.id, n]));
+  const linkSet = new Set();
+
+  // Link nodes that co-occur in the same chunk
   for (const chunk of kb?.chunks || []) {
-    const chunkIds = nodes.filter(n => chunk.tokens.includes(n.name)).map(n => n.id).slice(0, 5);
-    for (let i = 0; i < chunkIds.length - 1; i++) {
-      const src = chunkIds[i];
-      const tgt = chunkIds[i + 1];
-      if (src !== tgt && !links.some(l => l.source === src && l.target === tgt)) {
-        links.push({ id: "edge-" + src + "-" + tgt, source: src, target: tgt, type: "related", label: "相关", value: "相关", weight: 1 });
+    const chunkNodes = nodes.filter(n => (chunk.text || "").includes(n.name));
+    const chunkIds = chunkNodes.map(n => n.id).slice(0, 6);
+
+    for (let i = 0; i < chunkIds.length; i++) {
+      for (let j = i + 1; j < Math.min(i + 3, chunkIds.length); j++) {
+        const srcId = chunkIds[i];
+        const tgtId = chunkIds[j];
+        if (srcId === tgtId) continue;
+        const key = srcId + "|" + tgtId;
+        if (linkSet.has(key)) continue;
+        linkSet.add(key);
+
+        const srcNode = nodeMap[srcId];
+        const tgtNode = nodeMap[tgtId];
+        const rel = _inferRelation(srcNode, tgtNode, [chunk]);
+        links.push({
+          id: "edge-" + srcId + "-" + tgtId,
+          source: srcId,
+          target: tgtId,
+          type: rel.type,
+          label: rel.label,
+          value: rel.label,
+          weight: rel.type === "frequent_cooccur" ? 2 : 1,
+          sourceChunkId: chunk.id
+        });
       }
     }
   }
-  return links.slice(0, 20);
+
+  // Fallback: connect nodes within the same category if they have few links
+  if (links.length < Math.max(2, nodes.length - 1)) {
+    const byCategory = {};
+    for (const node of nodes) {
+      const cat = node.category || "核心概念";
+      if (!byCategory[cat]) byCategory[cat] = [];
+      byCategory[cat].push(node);
+    }
+    for (const cat of Object.keys(byCategory)) {
+      const catNodes = byCategory[cat];
+      for (let i = 0; i < catNodes.length - 1; i++) {
+        const key = catNodes[i].id + "|" + catNodes[i + 1].id;
+        if (!linkSet.has(key)) {
+          linkSet.add(key);
+          links.push({
+            id: "edge-cat-" + catNodes[i].id + "-" + catNodes[i + 1].id,
+            source: catNodes[i].id,
+            target: catNodes[i + 1].id,
+            type: "same_category",
+            label: "同类概念",
+            value: "同类概念",
+            weight: 1
+          });
+        }
+      }
+    }
+  }
+
+  // Final fallback: ensure nodes are connected in a chain
+  if (links.length < nodes.length - 1) {
+    for (let i = 0; i < nodes.length - 1; i++) {
+      const key = nodes[i].id + "|" + nodes[i + 1].id;
+      if (!linkSet.has(key)) {
+        linkSet.add(key);
+        links.push({
+          id: "edge-chain-" + i,
+          source: nodes[i].id,
+          target: nodes[i + 1].id,
+          type: "related",
+          label: "知识链",
+          value: "知识链",
+          weight: 1
+        });
+      }
+    }
+  }
+
+  return links.slice(0, 40);
 }

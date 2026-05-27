@@ -392,6 +392,7 @@ body::after{
   display:none;font-size:11px;background:var(--text-head);color:#D4AAFF;
   padding:16px;border-radius:var(--r-md);margin-top:12px;overflow:auto;max-height:200px;
 }
+.graph-json.visible{display:block}
 .path-insight{
   padding:14px;border-radius:var(--r-md);background:linear-gradient(90deg,var(--lavender-light),var(--pink-light));
   border:1px solid rgba(176,138,232,.3);font-size:13px;color:var(--lavender-deep);
@@ -697,7 +698,7 @@ body::after{
       </label>
       <label class="api-url-field">
         <span>后端地址</span>
-        <input id="apiBaseUrl" type="url" value="http://127.0.0.1:5000" />
+        <input id="apiBaseUrl" type="url" value="" placeholder="留空使用当前地址" />
       </label>
       <button id="checkApiBtn" class="secondary-button" type="button">⚡ 检测 Django</button>
       <small id="apiMessage">未开启 Django API 模式时，前端使用本地 RAGFlow mock 引擎。</small>

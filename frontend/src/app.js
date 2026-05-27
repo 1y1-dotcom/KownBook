@@ -38,7 +38,7 @@ const state = {
   nodeMastery: {},
   lastAnswer: null,
   apiMode: false,
-  apiClient: createApiClient({ baseUrl: "http://127.0.0.1:5000" }),
+  apiClient: createApiClient({ baseUrl: "" }),
   loading: { kbBuilding: false, chatAnswering: false },
   timings: {}
 };
@@ -65,6 +65,9 @@ function setActiveTab(tabId) {
   $$(".tab-panel").forEach((panel) => {
     panel.classList.toggle("active", panel.id === tabId);
   });
+  if (tabId === "graph" && graphChart) {
+    setTimeout(function() { graphChart.resize(); }, 50);
+  }
 }
 
 function syncStats() {
@@ -84,7 +87,8 @@ function setApiMessage(message, type = "muted") {
 }
 
 function refreshApiClient() {
-  state.apiClient = createApiClient({ baseUrl: $("#apiBaseUrl").value.trim() || "http://127.0.0.1:5000" });
+  var url = ($("#apiBaseUrl").value || "").trim();
+  state.apiClient = createApiClient({ baseUrl: url || "" });
 }
 
 function selectedGraphMode() {
@@ -184,10 +188,12 @@ function renderChunks() {
 function getGraphNodeColor(node) {
   if (state.graphPath?.nodeIds?.includes(node.id)) return "#2f6fed";
   if (state.nodeMastery[node.id] !== undefined && state.nodeMastery[node.id] < 0.6) return "#d95f43";
-  if (node.category === "RAG 流程") return "#0f8b8d";
-  if (node.category === "课程概念") return "#7c5cff";
-  if (node.category === "学习行为") return "#b98500";
-  return "#667085";
+  if (node.category === "RAG 流程") return "#5DDEC9";
+  if (node.category === "课程概念") return "#7C5CFF";
+  if (node.category === "学习行为") return "#FFCC5C";
+  if (node.category === "技术要点") return "#67E8F9";
+  if (node.category === "核心概念") return "#FF6BA8";
+  return "#B08AE8";
 }
 
 function renderGraphData() {
@@ -202,33 +208,103 @@ function renderGraphData() {
   const pathIds = new Set(state.graphPath?.nodeIds ?? []);
   const pathLinkIds = new Set(state.graphPath?.linkIds ?? []);
 
+  var relColors = { "frequent_cooccur": "#FF6BA8", "cooccur": "#B08AE8", "same_category": "#5DDEC9", "leads_to": "#2f6fed", "depends_on": "#FFCC5C", "related": "#9B7EB8", "替代方案": "#d95f43", "实现方式": "#20815a" };
+
   const chartEl = document.getElementById("graphChart");
   if (window.echarts && chartEl) {
     graphChart = graphChart || window.echarts.init(chartEl);
     graphChart.setOption({
       backgroundColor: "transparent",
       animation: true,
-      animationDuration: 800,
+      animationDuration: 1000,
       animationEasing: "elasticOut",
-      animationDelay: function(idx) { return idx * 50; },
+      animationDelay: function(idx) { return idx * 60; },
       series: [{
         type: "graph",
         layout: "force",
         roam: true,
         draggable: true,
-        categories: graphData.categories,
-        force: { repulsion: 280, edgeLength: [120, 260], layoutAnimation: true, friction: 0.1, gravity: 0.08 },
-        label: { show: true, color: "#4A3060", fontWeight: 700, fontSize: 12, fontFamily: "Nunito, Noto Sans SC, sans-serif" },
-        edgeLabel: { show: true, formatter: function(p) { return p.data.label || p.data.value || ""; }, fontSize: 10, color: "#9B7EB8" },
-        lineStyle: { color: "source", opacity: 0.7, curveness: 0.3, width: 2 },
-        emphasis: { focus: "adjacency", lineStyle: { width: 3 } },
+        categories: graphData.categories || [],
+        force: { repulsion: 320, edgeLength: [130, 280], layoutAnimation: true, friction: 0.08, gravity: 0.06 },
+        label: { show: true, color: "#2A1245", fontWeight: 700, fontSize: 12, fontFamily: "Nunito, Noto Sans SC, sans-serif", overflow: "truncate", width: 80 },
+        edgeLabel: {
+          show: true,
+          formatter: function(p) { return p.data.label || p.data.value || ""; },
+          fontSize: 10,
+          color: "#7C4DCA",
+          fontWeight: 600,
+          backgroundColor: "rgba(255,255,255,0.85)",
+          padding: [2, 4],
+          borderRadius: 4
+        },
+        lineStyle: { color: "#b8c7d6", opacity: 0.6, curveness: 0.25, width: 1.5 },
+        emphasis: { focus: "adjacency", lineStyle: { width: 3 }, itemStyle: { shadowBlur: 20, shadowColor: "rgba(176,138,232,0.5)" } },
         edgeSymbol: ["none", "arrow"],
-        edgeSymbolSize: [0, 8],
-        data: graphData.nodes.map(function(node) { return { ...node, itemStyle: { color: getGraphNodeColor(node), borderColor: weakIds.has(node.id) ? "#9d2c17" : pathIds.has(node.id) ? "#123f9b" : "#ffffff", borderWidth: weakIds.has(node.id) || pathIds.has(node.id) ? 3 : 1, shadowBlur: 10, shadowColor: "rgba(176,138,232,0.25)" } }; }),
-        links: graphData.links.map(function(link) { return { ...link, lineStyle: { color: pathLinkIds.has(link.id) ? "#2f6fed" : "#b8c7d6", width: pathLinkIds.has(link.id) ? 4 : 1.4, curveness: 0.18 } }; })
+        edgeSymbolSize: [0, 6],
+        data: graphData.nodes.map(function(node) {
+          return {
+            id: node.id,
+            name: node.name,
+            category: node.category || node.type || "核心概念",
+            symbolSize: node.symbolSize || 40,
+            value: node.value || node.importance || 1,
+            summary: node.summary || "",
+            keywords: node.keywords || [],
+            sourceChunkIds: node.sourceChunkIds || [],
+            importance: node.importance || 0.5,
+            itemStyle: {
+              color: getGraphNodeColor(node),
+              borderColor: weakIds.has(node.id) ? "#9d2c17" : pathIds.has(node.id) ? "#123f9b" : "#ffffff",
+              borderWidth: weakIds.has(node.id) || pathIds.has(node.id) ? 3 : 1.5,
+              shadowBlur: 8,
+              shadowColor: "rgba(176,138,232,0.2)"
+            }
+          };
+        }),
+        links: graphData.links.map(function(link) {
+          var isPath = pathLinkIds.has(link.id);
+          var relColor = relColors[link.type] || relColors[link.label] || (isPath ? "#2f6fed" : "#b8c7d6");
+          return {
+            id: link.id,
+            source: link.source,
+            target: link.target,
+            label: link.label || link.value || link.type || "",
+            value: link.label || link.value || "",
+            lineStyle: {
+              color: relColor,
+              width: isPath ? 4 : (link.weight || 1) * 1.6,
+              curveness: 0.2,
+              opacity: isPath ? 0.9 : 0.6
+            }
+          };
+        })
       }],
-      tooltip: { trigger: "item", formatter: function(params) { if (params.dataType === "node") { var m = state.nodeMastery[params.data.id]; return "<strong>" + params.data.name + "</strong><br/>类型：" + (params.data.category || "知识点") + "<br/>掌握度：" + (m !== undefined ? Math.round(m * 100) + "%" : "未测") + "<br/>重要性：" + (params.data.importance || "未知"); } return params.data.source + " → " + params.data.target + "<br/>" + (params.data.label || params.data.value || ""); } },
-      legend: [{ top: 8, data: (graphData.categories || []).map(function(item) { return item.name; }) }]
+      tooltip: {
+        trigger: "item",
+        confine: true,
+        formatter: function(params) {
+          if (params.dataType === "node") {
+            var m = state.nodeMastery[params.data.id];
+            var masteryText = m !== undefined ? Math.round(m * 100) + "%" : "未测";
+            var summary = params.data.summary || "";
+            if (summary.length > 120) summary = summary.slice(0, 117) + "...";
+            return "<div style=\"max-width:280px\"><strong style=\"font-size:14px;color:#2A1245\">" +
+              (params.data.name || "") + "</strong><br/>" +
+              "<span style=\"font-size:11px;color:#9B7EB8\">类别：" + (params.data.category || "知识点") +
+              " · 掌握度：" + masteryText + "</span>" +
+              (summary ? "<br/><span style=\"font-size:12px;color:#4A3060\">" + summary + "</span>" : "") +
+              "</div>";
+          }
+          return "<span style=\"font-size:12px\"><strong>" + (params.data.source || "") + "</strong> → <strong>" +
+            (params.data.target || "") + "</strong><br/>关系：" + (params.data.label || params.data.value || "相关") + "</span>";
+        }
+      },
+      legend: [{
+        top: 8,
+        left: "center",
+        data: (graphData.categories || []).map(function(item) { return item.name; }),
+        textStyle: { fontSize: 11, color: "#4A3060" }
+      }]
     }, true);
 
     graphChart.off("click");
@@ -371,26 +447,26 @@ function renderPathInsight() {
 }
 
 function renderTargetExercises() {
+  state.targetExercises = generateTargetedExercises(state.kb, state.graph, state.graphPath, 3);
+  var form = document.getElementById("targetPracticeForm");
+  if (!form) return;
+
   if (!state.targetExercises.length) {
-    state.targetExercises = generateTargetedExercises(state.kb, state.graph, state.graphPath, 3);
+    form.innerHTML = '<p style="color:var(--text-muted);font-size:13px;padding:12px">当前知识图谱暂无可生成的针对性练习。请在「资料问答」中提问后再试。</p>';
+    var resultBox = document.getElementById("targetPracticeResult");
+    if (resultBox) resultBox.innerHTML = "";
+    return;
   }
-  $("#targetPracticeForm").innerHTML = state.targetExercises
-    .map((exercise, index) => `
-      <article class="target-item">
-        <div class="quiz-meta">
-          <span>练习 ${index + 1}</span>
-          <span>${escapeHtml(exercise.nodeName)}</span>
-          <span>${escapeHtml(exercise.difficulty)}</span>
-        </div>
-        <label class="field">
-          <span>${escapeHtml(exercise.question)}</span>
-          <textarea name="${exercise.id}" rows="3" placeholder="根据高亮路径作答"></textarea>
-        </label>
-        <small>期望关键词：${exercise.expectedKeywords.map(escapeHtml).join("、")}</small>
-      </article>
-    `)
-    .join("");
-  $("#targetPracticeForm").insertAdjacentHTML("beforeend", `<button class="primary-button" type="submit">批改并标记薄弱节点</button>`);
+
+  var html = state.targetExercises.map(function(exercise, index) {
+    return '<article class="target-item">'
+      + '<div class="quiz-meta"><span>练习 ' + (index + 1) + '</span><span>' + escapeHtml(exercise.nodeName) + '</span><span>' + escapeHtml(exercise.difficulty) + '</span></div>'
+      + '<label class="field"><span>' + escapeHtml(exercise.question) + '</span><textarea name="' + exercise.id + '" rows="3" placeholder="根据高亮路径作答"></textarea></label>'
+      + '<small>期望关键词：' + exercise.expectedKeywords.map(escapeHtml).join("、") + '</small>'
+      + '</article>';
+  }).join("");
+
+  form.innerHTML = html + '<button class="primary-button" type="submit">批改并标记薄弱节点</button>';
 }
 
 function renderSummary() {

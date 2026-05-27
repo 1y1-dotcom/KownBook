@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "test": "node --test tests/*.test.mjs",
-    "serve": "npx --yes http-server frontend -p 4173 -c-1",
+    "start": "python backend/manage.py runserver 127.0.0.1:5000",
+    "serve": "python backend/manage.py runserver 127.0.0.1:5000",
     "api": "python backend/manage.py runserver 127.0.0.1:5000",
     "test:backend": "python -m unittest discover -s backend/tests"
   }

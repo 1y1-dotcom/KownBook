@@ -4,6 +4,7 @@ from knowbook_api.env_loader import load_default_env_file
 
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+FRONTEND_DIR = BASE_DIR.parent / "frontend"
 load_default_env_file()
 
 SECRET_KEY = "knowbook-dev-secret-key"
@@ -29,3 +30,6 @@ DATABASES = {
         "NAME": BASE_DIR / "db.sqlite3",
     }
 }
+
+STATIC_URL = "/src/"
+STATICFILES_DIRS = [FRONTEND_DIR]
