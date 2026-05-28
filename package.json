@@ -4,9 +4,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "python backend/manage.py runserver 127.0.0.1:5000",
+    "start": "npm run api",
+    "api": "node scripts/run-python.mjs backend/manage.py runserver 127.0.0.1:5000",
+    "serve": "node scripts/static-server.mjs frontend 4173",
     "test": "node --test tests/*.test.mjs",
-    "test:backend": "python -m pytest backend/tests/ -v",
+    "test:backend": "node scripts/run-python.mjs -m unittest discover -s backend/tests -v",
     "test:all": "npm test && npm run test:backend",
     "docker:up": "docker compose up --build -d",
     "docker:down": "docker compose down"

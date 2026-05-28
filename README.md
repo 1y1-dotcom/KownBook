@@ -14,7 +14,7 @@
 
 ## 运行
 
-直接打开 `frontend/index.html` 可以使用大部分功能。
+直接打开 `frontend/index.html` 可以使用本地演示能力。
 
 也可以启动本地服务：
 
@@ -23,6 +23,14 @@ npm run serve
 ```
 
 然后访问 `http://127.0.0.1:4173`。
+
+启动 Django API：
+
+```bash
+npm run api
+```
+
+`npm run api` 会自动在 `python`、`py`、`python3` 中选择可用命令，避免不同系统 Python 命令名不一致。
 
 ## 目录结构
 
@@ -56,14 +64,15 @@ KnowBook/
 前端默认用浏览器本地逻辑模拟 RAG。若要展示后端架构，可以启动 Django API：
 
 ```bash
-cd backend
 pip install -r requirements.txt
-python manage.py runserver 127.0.0.1:5000
+npm run api
 ```
 
 再打开前端页面，勾选顶部的 `Django API 模式`，点击 `检测后端`。开启后：
 
 - 建立知识库会请求 `POST /api/ingest`
+- 结构化总结会优先使用 `GET /api/summary` 或 ingest 返回的 `summaryMd`
+- 自动出题会优先请求 `POST /api/practice/generate`
 - 资料问答会请求 `POST /api/ask`
 - 针对性练习批改会请求 `POST /api/practice/grade`
 - 后端不可用时，前端会自动退回本地模拟模式
@@ -93,7 +102,12 @@ API:
 - `GET /api/health`
 - `POST /api/ingest`
 - `GET /api/graph`
+- `GET /api/summary`
+- `GET /api/keywords`
+- `GET /api/qa`
+- `POST /api/graph/explain`
 - `POST /api/ask`
+- `POST /api/practice/generate`
 - `POST /api/practice/grade`
 
 真实 RAGFlow HTTP API 使用：
@@ -144,7 +158,8 @@ $env:OPENAI_MODEL="你的模型名"
 
 ```bash
 npm test
-python -m unittest discover -s backend/tests
+npm run test:backend
+npm run test:all
 ```
 
 ## Docker 部署

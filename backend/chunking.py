@@ -22,6 +22,12 @@ DEFAULT_CHUNK_OPTIONS = {
     "max_overlap": 400,
     "min_gap": 20,
 }
+AUTO_CHUNK_PROFILE = {
+    "mode": "auto_semantic",
+    "target_min_chars": 220,
+    "target_max_chars": 760,
+    "hard_max_chars": 1100,
+}
 
 # 同义词映射：key 为标准形式，value 为等价表述集合
 SYNONYM_MAP = {
@@ -115,7 +121,80 @@ def normalize_chunk_options(chunk_size=None, overlap=None):
     return {"chunk_size": chunk_size, "overlap": overlap}
 
 
+def _split_semantic_blocks(text):
+    clean = normalize_text(text)
+    if not clean:
+        return []
+    blocks = []
+    current_title = ""
+    current_lines = []
+
+    def push_current():
+        nonlocal current_lines
+        block_text = "\n".join(current_lines).strip()
+        if block_text:
+            blocks.append({"title": current_title, "text": block_text})
+        current_lines = []
+
+    for raw_line in clean.split("\n"):
+        line = raw_line.strip()
+        if not line:
+            continue
+        heading = re.match(r"^(#{1,6})\s+(.+)$", line)
+        list_heading = re.match(r"^(第.+[章节]|[一二三四五六七八九十]+、|[0-9]+[.、]).{0,60}$", line)
+        colon_heading = len(line) <= 80 and re.search(r"[:：]$", line)
+        if heading or list_heading or colon_heading:
+            push_current()
+            current_title = (heading.group(2) if heading else line).strip()
+            continue
+        current_lines.append(line)
+    push_current()
+    return blocks or [{"title": "", "text": clean}]
+
+
+def _split_long_semantic_block(block):
+    sentences = [item.strip() for item in re.split(r"(?<=[。！？!?；;.\n])", block.get("text", "")) if item.strip()]
+    if not sentences:
+        return [block]
+    chunks = []
+    current = ""
+    for sentence in sentences:
+        if len(current + sentence) > AUTO_CHUNK_PROFILE["target_max_chars"] and len(current) >= AUTO_CHUNK_PROFILE["target_min_chars"]:
+            chunks.append({"title": block.get("title", ""), "text": current.strip()})
+            current = ""
+        current = f"{current} {sentence}".strip()
+        if len(current) >= AUTO_CHUNK_PROFILE["hard_max_chars"]:
+            chunks.append({"title": block.get("title", ""), "text": current.strip()})
+            current = ""
+    if current:
+        chunks.append({"title": block.get("title", ""), "text": current.strip()})
+    return chunks
+
+
+def semantic_chunk_text(text):
+    blocks = []
+    for block in _split_semantic_blocks(text):
+        blocks.extend(_split_long_semantic_block(block))
+    merged = []
+    for block in blocks:
+        same_topic = not merged or not merged[-1].get("title") or not block.get("title") or merged[-1].get("title") == block.get("title")
+        if (
+            merged
+            and same_topic
+            and len(merged[-1]["text"]) < AUTO_CHUNK_PROFILE["target_min_chars"]
+            and len(merged[-1]["text"] + block["text"]) <= AUTO_CHUNK_PROFILE["target_max_chars"]
+        ):
+            merged[-1]["text"] = f"{merged[-1]['text']}\n{block['text']}".strip()
+            if not merged[-1].get("title"):
+                merged[-1]["title"] = block.get("title", "")
+        else:
+            merged.append(dict(block))
+    return [block["text"] for block in merged if block.get("text")] or [normalize_text(text)]
+
+
 def chunk_text(text, chunk_size=None, overlap=None):
+    if chunk_size is None and overlap is None:
+        return semantic_chunk_text(text)
     options = normalize_chunk_options(chunk_size=chunk_size, overlap=overlap)
     chunk_size = options["chunk_size"]
     overlap = options["overlap"]
@@ -148,7 +227,8 @@ def _compute_idf(chunks, inverted_index):
 
 
 def build_knowledge_base(documents=None, chunk_size=None, overlap=None):
-    options = normalize_chunk_options(chunk_size=chunk_size, overlap=overlap)
+    manual_chunking = chunk_size is not None or overlap is not None
+    options = normalize_chunk_options(chunk_size=chunk_size, overlap=overlap) if manual_chunking else None
     documents = documents or [{"name": "CoursePilot AI 示例资料.md", "text": DEFAULT_TEXT}]
     normalized_docs = [
         {"id": f"doc-{index + 1}", "name": doc.get("name") or f"资料 {index + 1}", "text": normalize_text(doc.get("text", ""))}
@@ -161,7 +241,11 @@ def build_knowledge_base(documents=None, chunk_size=None, overlap=None):
     chunks = []
     global_offset = 0
     for doc in normalized_docs:
-        doc_chunks = chunk_text(doc["text"], chunk_size=options["chunk_size"], overlap=options["overlap"])
+        doc_chunks = chunk_text(
+            doc["text"],
+            chunk_size=options["chunk_size"] if options else None,
+            overlap=options["overlap"] if options else None,
+        )
         for index, text in enumerate(doc_chunks):
             tokens = tokenize(text)
             chunks.append({
@@ -174,7 +258,7 @@ def build_knowledge_base(documents=None, chunk_size=None, overlap=None):
                 "text": text,
                 "tokens": tokens,
                 "concepts": [],
-                "purpose": "",
+                "purpose": "从上传资料中自动切出的语义检索片段。",
                 "difficulty": "",
                 "termFrequency": dict(Counter(tokens)),
             })
@@ -186,7 +270,11 @@ def build_knowledge_base(documents=None, chunk_size=None, overlap=None):
     return {
         "documents": [{"id": doc["id"], "name": doc["name"], "characters": len(doc["text"])} for doc in normalized_docs],
         "chunks": chunks,
-        "chunkOptions": {"chunkSize": options["chunk_size"], "overlap": options["overlap"]},
+        "chunkOptions": (
+            {"chunkSize": options["chunk_size"], "overlap": options["overlap"]}
+            if options
+            else {"mode": AUTO_CHUNK_PROFILE["mode"], "semantic": True}
+        ),
         "invertedIndex": {term: list(ids) for term, ids in inverted_index.items()},
         "idf": idf,
         "stats": {
@@ -249,8 +337,14 @@ def build_semantic_knowledge_base(documents=None, semantic_chunks=None, chunk_op
         "documents": [{"id": doc["id"], "name": doc["name"], "characters": len(doc["text"])} for doc in normalized_docs],
         "chunks": chunks,
         "chunkOptions": {
-            "chunkSize": (chunk_options or {}).get("chunk_size"),
-            "overlap": (chunk_options or {}).get("overlap"),
+            **(
+                {
+                    "chunkSize": (chunk_options or {}).get("chunk_size"),
+                    "overlap": (chunk_options or {}).get("overlap"),
+                }
+                if (chunk_options or {}).get("chunk_size") is not None or (chunk_options or {}).get("overlap") is not None
+                else {"mode": AUTO_CHUNK_PROFILE["mode"]}
+            ),
             "semantic": True,
         },
         "invertedIndex": {term: list(ids) for term, ids in inverted_index.items()},

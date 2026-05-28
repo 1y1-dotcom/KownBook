@@ -83,12 +83,14 @@ class LLMClient:
             (
                 "You are KnowBook's semantic chunking engine. Read uploaded learning material and split it by "
                 "meaning, concept boundaries, derivation chains, examples, counterexamples, and applications. "
-                "chunkSize and overlap are only granularity hints, not hard limits. Return strict JSON only. "
+                "Choose chunk boundaries yourself; do not depend on user-selected chunk size or overlap. "
+                "Each chunk should be focused enough to summarize into clear tags, but complete enough to support "
+                "retrieval, citation, and practice questions. Return strict JSON only. "
                 "The JSON must contain chunks. Each chunk must include id,title,concepts,text,purpose,"
                 "prerequisites,difficulty,sourceSpans. Use difficulty values foundation, core, extension, "
                 "variant, application, or pitfall."
             ),
-            {"documents": documents or [], "chunkOptions": chunk_options or {}},
+            {"documents": documents or [], "chunkingPolicy": {"mode": "auto_semantic_tag_suitable"}, "chunkOptions": chunk_options or {}},
             fallback,
         )
 

@@ -106,15 +106,9 @@
             <span>或直接粘贴资料</span>
             <textarea id="sourceText" rows="8" placeholder="粘贴课程笔记、课件摘录、Markdown 文档……"></textarea>
           </label>
-          <div class="control-row">
-            <label class="range-field">
-              <span>Chunk 大小 <b id="chunkSizeValue">900</b></span>
-              <input id="chunkSize" type="range" min="180" max="2000" step="20" value="900" />
-            </label>
-            <label class="range-field">
-              <span>重叠长度 <b id="overlapValue">180</b></span>
-              <input id="overlap" type="range" min="0" max="400" step="20" value="180" />
-            </label>
+          <div class="auto-chunk-card">
+            <strong>自动语义切分</strong>
+            <span>系统会按章节、概念边界、例子和易错点自动切成可总结标签的检索片段；Django API 模式下优先交给大模型决定切分。</span>
           </div>
           <label class="field">
             <span>图谱模式</span>

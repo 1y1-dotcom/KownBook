@@ -3,7 +3,6 @@
   buildKnowledgeBase,
   buildSummaryFromDocuments,
   createTimer,
-  DEFAULT_CHUNK_OPTIONS,
   documentFormat,
   documentMime,
   enhanceMathRendering,
@@ -19,7 +18,6 @@
   highlightKnowledgePath,
   inferCoreConcepts,
   localCitationsFromDocuments,
-  normalizeChunkOptions,
   relevantSnippets,
   renderInlineMarkdown,
   renderMarkdown,
@@ -37,6 +35,10 @@ const state = {
   kb: buildKnowledgeBase(getDefaultDocuments()),
   graph: null,
   graphPath: null,
+  summary: null,
+  summaryMd: null,
+  aiStatus: null,
+  ragflow: null,
   quiz: [],
   targetExercises: [],
   nodeMastery: {},
@@ -89,18 +91,6 @@ function refreshApiClient() {
 
 function selectedGraphMode() {
   return $("#graphMode")?.value || "auto";
-}
-
-function syncChunkControlValues() {
-  const normalized = normalizeChunkOptions({
-    chunkSize: $("#chunkSize").value,
-    overlap: $("#overlap").value
-  });
-  $("#chunkSize").value = normalized.chunkSize;
-  $("#overlap").value = normalized.overlap;
-  $("#chunkSizeValue").textContent = normalized.chunkSize;
-  $("#overlapValue").textContent = normalized.overlap;
-  return normalized;
 }
 
 function renderPipeline(done = false) {
@@ -549,8 +539,10 @@ function renderPathInsight() {
   `;
 }
 
-function renderTargetExercises() {
-  state.targetExercises = generateTargetedExercises(state.kb, state.graph, state.graphPath, 3);
+function renderTargetExercises(options = {}) {
+  if (options.regenerate || !state.targetExercises.length) {
+    state.targetExercises = generateTargetedExercises(state.kb, state.graph, state.graphPath, 3);
+  }
   var form = document.getElementById("targetPracticeForm");
   if (!form) return;
 
@@ -573,6 +565,37 @@ function renderTargetExercises() {
 }
 
 function renderSummary() {
+  if (state.summaryMd) {
+    setMarkdownContent($("#summaryView"), state.summaryMd);
+    return;
+  }
+
+  if (state.summary) {
+    const summary = state.summary;
+    const keyPoints = summary.keyPoints || summary.points || [];
+    const themes = summary.themes || (summary.overview ? [summary.overview] : []);
+    const advice = summary.studyAdvice || summary.advice || [];
+    $("#summaryView").innerHTML = `
+      <div class="summary-block">
+        <h3>${escapeHtml(summary.title || "结构化总结")}</h3>
+        ${summary.overview ? `<p>${escapeHtml(summary.overview)}</p>` : ""}
+      </div>
+      <div class="summary-block">
+        <h3>核心知识点</h3>
+        <div class="keyword-row">${keyPoints.map((term) => `<span>${escapeHtml(term)}</span>`).join("") || "<span>暂无</span>"}</div>
+      </div>
+      <div class="summary-block">
+        <h3>资料主题</h3>
+        <ul>${themes.map((theme) => `<li>${escapeHtml(theme)}</li>`).join("") || "<li>暂无主题</li>"}</ul>
+      </div>
+      <div class="summary-block">
+        <h3>学习建议</h3>
+        <ul>${advice.map((item) => `<li>${escapeHtml(item)}</li>`).join("") || "<li>结合图谱路径复盘关键片段。</li>"}</ul>
+      </div>
+    `;
+    return;
+  }
+
   const summary = summarizeKnowledgeBase(state.kb);
   $("#summaryView").innerHTML = `
     <div class="summary-block">
@@ -599,17 +622,18 @@ function renderQuiz() {
       <article class="quiz-item">
         <div class="quiz-meta">
           <span>Q${index + 1}</span>
-          <span>${escapeHtml(item.difficulty)}</span>
-          <span>${escapeHtml(item.type)}</span>
+          <span>${escapeHtml(item.difficulty || "practice")}</span>
+          <span>${escapeHtml(item.type || (item.nodeName ? "targeted" : "short_answer"))}</span>
         </div>
         <label class="field">
           <span>${escapeHtml(item.question)}</span>
           <textarea name="${item.id}" rows="3" placeholder="输入你的答案"></textarea>
         </label>
-        <details>
+        ${item.expectedKeywords?.length ? `<small>期望关键词：${item.expectedKeywords.map(escapeHtml).join("、")}</small>` : ""}
+        <details ${item.answer ? "" : "hidden"}>
           <summary>查看参考答案</summary>
-          <p>${escapeHtml(item.answer)}</p>
-          <small>${escapeHtml(item.explanation)}</small>
+          <p>${escapeHtml(item.answer || "")}</p>
+          <small>${escapeHtml(item.explanation || "")}</small>
         </details>
       </article>
     `)
@@ -627,10 +651,11 @@ function renderPlan() {
   $("#planView").innerHTML = plan
     .map((day) => `
       <article class="plan-card">
-        <div class="plan-day">Day ${day.day}</div>
-        <h3>${escapeHtml(day.title.replace(/^Day \d+: /, ""))}</h3>
-        <p>${escapeHtml(day.focus)} / ${day.minutes} 分钟</p>
-        <ul>${day.tasks.map((task) => `<li>${escapeHtml(task)}</li>`).join("")}</ul>
+        <div class="plan-day">
+          <div class="plan-day-head">Day ${day.day} · ${escapeHtml(day.title.replace(/^Day \d+: /, ""))}</div>
+          <p>${escapeHtml(day.focus)} / ${day.minutes} 分钟</p>
+          <ul>${day.tasks.map((task) => `<li>${escapeHtml(task)}</li>`).join("")}</ul>
+        </div>
       </article>
     `)
     .join("");
@@ -650,12 +675,21 @@ function renderMetrics() {
 
   $("#metricsView").innerHTML = rows
     .map(([label, value]) => `
-      <div class="metric">
-        <span>${label}</span>
-        <strong>${value}</strong>
+      <div class="metric-card">
+        <span class="m-label">${label}</span>
+        <strong class="m-val">${value}</strong>
       </div>
     `)
     .join("");
+}
+
+function renderQuizResult(result) {
+  const resultBox = $("#quizResult");
+  resultBox.innerHTML = `
+    <strong>得分：${result.score} / ${result.total}</strong>
+    <ul>${(result.feedback || []).map((item, index) => `<li>Q${index + 1}: ${escapeHtml(item.comment || item.nodeName || (item.correct ? "回答命中关键点。" : "建议回到引用片段补充关键点。"))}</li>`).join("")}</ul>
+  `;
+  resultBox.classList.add("visible");
 }
 
 var _notificationStyleInjected = false;
@@ -668,7 +702,7 @@ function showNotification(msg, type) {
     _notificationStyleInjected = true;
   }
   var n = document.createElement("div");
-  n.style.cssText = "position:fixed;bottom:28px;right:28px;z-index:9999;padding:12px 20px;border-radius:16px;font-family:var(--font);font-size:14px;font-weight:700;box-shadow:0 6px 24px rgba(200,80,160,.25);animation:slideIn .3s ease;background:" + (type === "warn" ? "var(--gold-light)" : "linear-gradient(135deg,var(--pink-light),var(--lavender-light))") + ";color:" + (type === "warn" ? "#7A4F00" : "var(--lavender-deep)") + ";border:1px solid " + (type === "warn" ? "rgba(255,204,92,.5)" : "rgba(176,138,232,.4)") + ";";
+  n.style.cssText = "position:fixed;bottom:28px;right:28px;z-index:9999;padding:12px 20px;border-radius:10px;font-family:var(--font);font-size:14px;font-weight:700;box-shadow:var(--shadow-card);animation:slideIn .3s ease;background:" + (type === "warn" ? "rgba(255,229,0,.12)" : "var(--surface2)") + ";color:" + (type === "warn" ? "var(--yellow)" : "var(--text-head)") + ";border:1px solid " + (type === "warn" ? "rgba(255,229,0,.35)" : "var(--border-strong)") + ";";
   n.textContent = msg;
   document.body.appendChild(n);
   setTimeout(function() { n.remove(); }, 3000);
@@ -761,7 +795,7 @@ function renderCitations(result) {
         </div>
         <small>概念标签：${(chunk.concepts?.length ? chunk.concepts : (chunk.matchedTerms?.length ? chunk.matchedTerms : inferCoreConcepts(chunk.text, 6))).map(escapeHtml).join("、") || "暂无概念标签"}</small>
         <p>${escapeHtml(chunk.text)}</p>
-        <small>命中词：${chunk.matchedTerms.map(escapeHtml).join("、") || "弱相关"}</small>
+        <small>命中词：${(chunk.matchedTerms || []).map(escapeHtml).join("、") || "弱相关"}</small>
       </article>
     `)
     .join("");
@@ -779,12 +813,16 @@ function refreshAll() {
   renderMetrics();
 }
 
-function applyKnowledgePayload({ knowledgeBase, graph }) {
+function applyKnowledgePayload({ knowledgeBase, graph, summary = null, summaryMd = null, aiStatus = null, ragflow = null }) {
   state.kb = knowledgeBase;
   state.graph = graph ?? extractKnowledgeGraph(state.kb, { graphMode: selectedGraphMode() });
   state.graphPath = highlightKnowledgePath(state.graph, state.lastAnswer, DEFAULT_EVAL_QUESTION);
   state.quiz = generateQuiz(state.kb, 5);
   state.targetExercises = generateTargetedExercises(state.kb, state.graph, state.graphPath, 3);
+  state.summary = summary;
+  state.summaryMd = summaryMd;
+  state.aiStatus = aiStatus;
+  state.ragflow = ragflow;
   state.nodeMastery = {};
   state.lastAnswer = null;
 }
@@ -793,7 +831,6 @@ async function rebuildKnowledgeBase(documents) {
   state.loading.kbBuilding = true;
   var totalTimer = createTimer("Total KB rebuild");
   var chunkTimer = createTimer("Chunking");
-  const { chunkSize, overlap } = syncChunkControlValues();
   state.documents = documents.length ? documents : getDefaultDocuments();
   chunkTimer.stop();
 
@@ -803,14 +840,14 @@ async function rebuildKnowledgeBase(documents) {
       console.log('[KnowBook] 正在发送 /api/ingest 请求...');
       refreshApiClient();
       var apiTimer = createTimer("API ingest");
-      const payload = await state.apiClient.ingest(state.documents, { chunkSize, overlap, graphMode: selectedGraphMode() });
+      const payload = await state.apiClient.ingest(state.documents, { graphMode: selectedGraphMode() });
       apiTimer.stop();
       console.log('[KnowBook] /api/ingest 请求成功:', payload);
       applyKnowledgePayload(payload);
       setApiMessage("资料已发送到 Django 后端解析。", "ok");
     } catch (error) {
       console.error('[KnowBook] /api/ingest 请求失败:', error);
-      var localKb = buildKnowledgeBase(state.documents, { chunkSize, overlap });
+      var localKb = buildKnowledgeBase(state.documents);
       applyKnowledgePayload({
         knowledgeBase: localKb,
         graph: extractKnowledgeGraph(localKb, { graphMode: selectedGraphMode() }),
@@ -819,7 +856,7 @@ async function rebuildKnowledgeBase(documents) {
     }
   } else {
     var kbTimer = createTimer("buildKnowledgeBase");
-    var localKb = buildKnowledgeBase(state.documents, { chunkSize, overlap });
+    var localKb = buildKnowledgeBase(state.documents);
     kbTimer.stop();
     var graphTimer = createTimer("Graph extraction");
     var localGraph = extractKnowledgeGraph(localKb, { graphMode: selectedGraphMode() });
@@ -889,22 +926,6 @@ function bindEvents() {
     $("#sourceText").value = "";
     $("#fileInput").value = "";
     rebuildKnowledgeBase([]);
-  });
-
-  $("#chunkSize").addEventListener("input", (event) => {
-    event.target.value = normalizeChunkOptions({
-      chunkSize: event.target.value,
-      overlap: $("#overlap").value
-    }).chunkSize;
-    syncChunkControlValues();
-  });
-
-  $("#overlap").addEventListener("input", (event) => {
-    event.target.value = normalizeChunkOptions({
-      chunkSize: $("#chunkSize").value,
-      overlap: event.target.value
-    }).overlap;
-    syncChunkControlValues();
   });
 
   $("#buildKbBtn").addEventListener("click", async (e) => {
@@ -992,7 +1013,7 @@ function bindEvents() {
     state.lastAnswer = result;
     state.graph = state.graph ?? extractKnowledgeGraph(state.kb, { graphMode: selectedGraphMode() });
     state.graphPath = state.graphPath ?? highlightKnowledgePath(state.graph, result, question);
-    addChat("assistant", result.answer);
+    addChat("assistant", result.answerMd || result.answer, Boolean(result.answerMd));
     renderCitations(result);
     renderGraphData();
     renderMetrics();
@@ -1013,27 +1034,63 @@ function bindEvents() {
     $("#graphJson").classList.toggle("visible");
   });
 
-  $("#summaryBtn").addEventListener("click", (e) => {
+  $("#summaryBtn").addEventListener("click", async (e) => {
     e.preventDefault();
+    if (state.apiMode) {
+      try {
+        refreshApiClient();
+        const payload = await state.apiClient.summary();
+        state.summary = payload.summary ?? state.summary;
+        state.summaryMd = payload.summaryMd ?? state.summaryMd;
+        setApiMessage("结构化总结来自 Django API。", "ok");
+      } catch (error) {
+        setApiMessage("Django API 总结失败，已使用本地总结：" + error.message, "error");
+      }
+    }
     renderSummary();
   });
 
-  $("#quizBtn").addEventListener("click", (e) => {
+  $("#quizBtn").addEventListener("click", async (e) => {
     e.preventDefault();
-    state.quiz = generateQuiz(state.kb, 5);
+    if (state.apiMode) {
+      try {
+        refreshApiClient();
+        const payload = await state.apiClient.generatePractice(5);
+        state.quiz = (payload.questions || []).slice(0, 5);
+        setApiMessage("练习题来自 Django API。", "ok");
+      } catch (error) {
+        state.quiz = generateQuiz(state.kb, 5);
+        setApiMessage("Django API 出题失败，已退回本地出题：" + error.message, "error");
+      }
+    } else {
+      state.quiz = generateQuiz(state.kb, 5);
+    }
     renderQuiz();
     $("#quizResult").innerHTML = "";
+    $("#quizResult").classList.remove("visible");
   });
 
-  $("#quizForm").addEventListener("submit", (event) => {
+  $("#quizForm").addEventListener("submit", async (event) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const answers = Object.fromEntries(form.entries());
-    const result = gradeQuiz(state.quiz, answers);
-    $("#quizResult").innerHTML = `
-      <strong>得分：${result.score} / ${result.total}</strong>
-      <ul>${result.feedback.map((item, index) => `<li>Q${index + 1}: ${escapeHtml(item.comment)}</li>`).join("")}</ul>
-    `;
+    const apiGradable = state.quiz.length && state.quiz.every((item) => item.expectedKeywords && item.nodeId);
+    let result;
+    if (state.apiMode && apiGradable) {
+      try {
+        refreshApiClient();
+        result = await state.apiClient.gradePractice(state.quiz, answers);
+        setApiMessage("自动出题批改来自 Django API。", "ok");
+      } catch (error) {
+        result = gradeTargetedExercises(state.quiz, answers);
+        setApiMessage("Django API 批改失败，已退回本地批改：" + error.message, "error");
+      }
+    } else if (apiGradable) {
+      result = gradeTargetedExercises(state.quiz, answers);
+    } else {
+      result = gradeQuiz(state.quiz, answers);
+    }
+    renderQuizResult(result);
   });
 
   $("#planBtn").addEventListener("click", function(e) {
@@ -1072,7 +1129,7 @@ function bindEvents() {
     if (resultBox) {
       resultBox.innerHTML = '<strong>针对性练习得分：' + result.score + ' / ' + result.total + '</strong>'
         + '<ul>' + result.feedback.map(function(item) {
-          return '<li><strong>' + escapeHtml(item.nodeName) + '</strong>（掌握度：' + Math.round(item.mastery * 100) + '%）：' + escapeHtml(item.comment) + '</li>';
+          return '<li><strong>' + escapeHtml(item.nodeName) + '</strong>（掌握度：' + Math.round(item.mastery * 100) + '%）：' + escapeHtml(item.comment || (item.correct ? "已命中关键点。" : "建议回到引用片段补充关键点。")) + '</li>';
         }).join("") + '</ul>';
       resultBox.style.display = "block";
     }
@@ -1105,9 +1162,6 @@ function bindEvents() {
 
 state.graph = extractKnowledgeGraph(state.kb, { graphMode: selectedGraphMode() });
 state.graphPath = highlightKnowledgePath(state.graph, null, DEFAULT_EVAL_QUESTION);
-$("#chunkSize").value = DEFAULT_CHUNK_OPTIONS.chunkSize;
-$("#overlap").value = DEFAULT_CHUNK_OPTIONS.overlap;
-syncChunkControlValues();
 bindEvents();
 refreshAll();
 addChat("assistant", "示例知识库已载入。你可以直接提问，也可以在工作台上传或粘贴自己的资料。");

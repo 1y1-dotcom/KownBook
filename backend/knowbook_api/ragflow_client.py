@@ -215,6 +215,54 @@ class RAGFlowClient:
     def _normalize_document_ids(self, document_ids):
         return [str(item) for item in (document_ids or []) if str(item).strip()]
 
+    def _normalize_document_name(self, name):
+        return str(name or "").strip().lower()
+
+    def _document_name(self, document):
+        if not isinstance(document, dict):
+            return ""
+        return (
+            document.get("name")
+            or document.get("document_name")
+            or document.get("docnm_kwd")
+            or document.get("document_keyword")
+            or ""
+        )
+
+    def _empty_delete_result(self):
+        return {"deletedDocumentIds": [], "deletedCount": 0, "skippedDocumentIds": [], "warning": None}
+
+    def _merge_delete_results(self, *results):
+        merged = self._empty_delete_result()
+        warnings = []
+        for result in results:
+            if not result:
+                continue
+            merged["deletedDocumentIds"].extend(result.get("deletedDocumentIds") or [])
+            merged["skippedDocumentIds"].extend(result.get("skippedDocumentIds") or [])
+            if result.get("warning"):
+                warnings.append(str(result["warning"]))
+        merged["deletedDocumentIds"] = list(dict.fromkeys(merged["deletedDocumentIds"]))
+        merged["skippedDocumentIds"] = list(dict.fromkeys(merged["skippedDocumentIds"]))
+        merged["deletedCount"] = len(merged["deletedDocumentIds"])
+        merged["warning"] = " | ".join(warnings) if warnings else None
+        return merged
+
+    def _is_stale_document_delete_error(self, error):
+        message = str(error or "").lower()
+        stale_markers = [
+            "document not found",
+            "documents do not belong to dataset",
+            "do not belong to dataset",
+            "does not belong to dataset",
+            "not belong to dataset",
+        ]
+        return any(marker in message for marker in stale_markers)
+
+    def _is_duplicate_document_name_error(self, error):
+        message = str(error or "").lower()
+        return "duplicated document name" in message or "duplicate document name" in message
+
     def _document_state(self, document):
         value = str(document.get("run") or document.get("status") or "").strip().lower()
         if value in {"done", "finish", "finished", "completed", "complete", "ready", "success", "succeeded", "parsed", "1"}:
@@ -228,13 +276,23 @@ class RAGFlowClient:
     def delete_documents(self, document_ids):
         document_ids = self._normalize_document_ids(document_ids)
         if not document_ids:
-            return {"deletedDocumentIds": [], "deletedCount": 0}
-        self._delete(
-            f"/api/v1/datasets/{self.dataset_id}/documents",
-            json={"ids": document_ids},
-            headers={"Content-Type": "application/json"},
-        )
-        return {"deletedDocumentIds": document_ids, "deletedCount": len(document_ids)}
+            return self._empty_delete_result()
+        try:
+            self._delete(
+                f"/api/v1/datasets/{self.dataset_id}/documents",
+                json={"ids": document_ids},
+                headers={"Content-Type": "application/json"},
+            )
+            return {"deletedDocumentIds": document_ids, "deletedCount": len(document_ids), "skippedDocumentIds": [], "warning": None}
+        except RAGFlowError as error:
+            if self._is_stale_document_delete_error(error):
+                return {
+                    "deletedDocumentIds": [],
+                    "deletedCount": 0,
+                    "skippedDocumentIds": document_ids,
+                    "warning": f"Skipped stale RAGFlow document cleanup: {error}",
+                }
+            raise
 
     def list_documents(self, page=1, page_size=100):
         payload = self._get(
@@ -242,6 +300,30 @@ class RAGFlowClient:
             params={"page": page, "page_size": page_size},
         )
         return self._as_list(self._payload_data(payload))
+
+    def delete_documents_by_names(self, document_names):
+        target_names = {
+            self._normalize_document_name(name)
+            for name in (document_names or [])
+            if self._normalize_document_name(name)
+        }
+        if not target_names:
+            return self._empty_delete_result()
+        try:
+            documents = self.list_documents(page=1, page_size=1000)
+        except RAGFlowError as error:
+            result = self._empty_delete_result()
+            result["warning"] = f"Skipped same-name RAGFlow cleanup: {error}"
+            return result
+        matching_ids = []
+        for document in documents:
+            document_id = str(document.get("id") or "").strip() if isinstance(document, dict) else ""
+            document_name = self._normalize_document_name(self._document_name(document))
+            if document_id and document_name in target_names:
+                matching_ids.append(document_id)
+        if not matching_ids:
+            return self._empty_delete_result()
+        return self.delete_documents(matching_ids)
 
     def get_dataset(self):
         payload = self._get("/api/v1/datasets", params={"id": self.dataset_id})
@@ -300,6 +382,31 @@ class RAGFlowClient:
             "is_markdown": is_markdown,
         }
 
+    def _upload_files_from_prepared(self, prepared_documents):
+        files = []
+        for prepared in prepared_documents:
+            files.append(
+                (
+                    "file",
+                    (
+                        prepared["upload_name"],
+                        prepared["text"].encode("utf-8"),
+                        prepared["content_type"],
+                    ),
+                )
+            )
+        return files
+
+    def _with_unique_upload_names(self, prepared_documents):
+        nonce = int(time.time() * 1000)
+        unique = []
+        for index, prepared in enumerate(prepared_documents or []):
+            item = dict(prepared)
+            stem, ext = os.path.splitext(item.get("upload_name") or f"knowbook-{index + 1}.txt")
+            item["upload_name"] = f"{stem}__kb_{nonce}_{index + 1}{ext or '.txt'}"
+            unique.append(item)
+        return unique
+
     def configure_uploaded_documents(self, uploaded, prepared_documents):
         configured = []
         for index, item in enumerate(uploaded or []):
@@ -355,31 +462,38 @@ class RAGFlowClient:
             time.sleep(max(0, float(self.poll_interval)))
 
     def ingest_documents(self, documents, replace_document_ids=None):
-        files = []
         prepared_documents = []
         for index, document in enumerate(documents or []):
             prepared = self._prepare_upload_document(document, index)
             if not prepared["text"].strip():
                 continue
             prepared_documents.append(prepared)
-            files.append(
-                (
-                    "file",
-                    (
-                        prepared["upload_name"],
-                        prepared["text"].encode("utf-8"),
-                        prepared["content_type"],
-                    ),
-                )
-            )
 
-        if not files:
+        if not prepared_documents:
             return {"documentIds": [], "documents": [], "deletedDocumentIds": [], "ready": True, "status": "ready", "error": None}
 
-        deleted = self.delete_documents(replace_document_ids)
+        deleted = self._merge_delete_results(
+            self.delete_documents(replace_document_ids),
+            self.delete_documents_by_names([item["upload_name"] for item in prepared_documents]),
+        )
         self.configure_markdown_defaults()
 
-        upload = self._post(f"/api/v1/datasets/{self.dataset_id}/documents", files=files)
+        try:
+            upload = self._post(
+                f"/api/v1/datasets/{self.dataset_id}/documents",
+                files=self._upload_files_from_prepared(prepared_documents),
+            )
+        except RAGFlowError as error:
+            if not self._is_duplicate_document_name_error(error):
+                raise
+            prepared_documents = self._with_unique_upload_names(prepared_documents)
+            upload = self._post(
+                f"/api/v1/datasets/{self.dataset_id}/documents",
+                files=self._upload_files_from_prepared(prepared_documents),
+            )
+            duplicate_warning = f"Retried RAGFlow upload with unique file names after duplicate-name conflict: {error}"
+            deleted["warning"] = " | ".join([item for item in [deleted.get("warning"), duplicate_warning] if item])
+
         uploaded = self._as_list(self._payload_data(upload))
         if not uploaded and isinstance(self._payload_data(upload), dict):
             uploaded = [self._payload_data(upload)]
@@ -399,6 +513,8 @@ class RAGFlowClient:
             "documentIds": document_ids,
             "documents": uploaded,
             "deletedDocumentIds": deleted["deletedDocumentIds"],
+            "skippedDeleteDocumentIds": deleted.get("skippedDocumentIds", []),
+            "deleteWarning": deleted.get("warning"),
             "ready": ready_state["ready"],
             "status": ready_state["status"],
             "error": ready_state["error"],

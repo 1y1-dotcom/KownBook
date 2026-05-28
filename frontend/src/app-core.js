@@ -280,6 +280,13 @@ export const DEFAULT_CHUNK_OPTIONS = {
   minGap: 20
 };
 
+export const AUTO_CHUNK_PROFILE = {
+  mode: "auto_semantic",
+  targetMinChars: 220,
+  targetMaxChars: 760,
+  hardMaxChars: 1100
+};
+
 function toFiniteNumber(value, fallback) {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : fallback;
@@ -307,9 +314,85 @@ export function normalizeChunkOptions(options = {}) {
   return { chunkSize, overlap };
 }
 
+function hasManualChunkOptions(options = {}) {
+  return options.chunkSize !== undefined || options.overlap !== undefined;
+}
+
+function splitBySemanticBlocks(text = "") {
+  const clean = normalizeText(text);
+  if (!clean) return [];
+  const lines = clean.split("\n").map((line) => line.trim()).filter(Boolean);
+  const blocks = [];
+  let currentTitle = "";
+  let current = "";
+
+  function pushCurrent() {
+    const text = current.trim();
+    if (text) blocks.push({ title: currentTitle, text });
+    current = "";
+  }
+
+  for (const line of lines) {
+    const heading = line.match(/^(#{1,6})\s+(.+)$|^(.+)\s*[:：]$/);
+    if (heading) {
+      pushCurrent();
+      currentTitle = (heading[2] || heading[3] || line).trim();
+      continue;
+    }
+    if (line.length < 80 && /^(第.+章|第.+节|一、|二、|三、|四、|五、|[0-9]+[.、])/.test(line)) {
+      pushCurrent();
+      currentTitle = line;
+      continue;
+    }
+    current = `${current}${current ? "\n" : ""}${line}`;
+  }
+  pushCurrent();
+
+  return blocks.length ? blocks : [{ title: "", text: clean }];
+}
+
+function splitLongSemanticBlock(block) {
+  const sentences = splitBySentences(block.text);
+  if (!sentences.length) return [block];
+  const chunks = [];
+  let current = "";
+  for (const sentence of sentences) {
+    if ((current + sentence).length > AUTO_CHUNK_PROFILE.targetMaxChars && current.length >= AUTO_CHUNK_PROFILE.targetMinChars) {
+      chunks.push({ title: block.title, text: current.trim() });
+      current = "";
+    }
+    current = `${current}${current ? " " : ""}${sentence}`.trim();
+    if (current.length >= AUTO_CHUNK_PROFILE.hardMaxChars) {
+      chunks.push({ title: block.title, text: current.trim() });
+      current = "";
+    }
+  }
+  if (current) chunks.push({ title: block.title, text: current.trim() });
+  return chunks;
+}
+
+export function semanticChunkText(text) {
+  const blocks = splitBySemanticBlocks(text).flatMap(splitLongSemanticBlock);
+  const merged = [];
+  for (const block of blocks) {
+    const last = merged[merged.length - 1];
+    const sameTopic = !last?.title || !block.title || last.title === block.title;
+    if (last && sameTopic && last.text.length < AUTO_CHUNK_PROFILE.targetMinChars && (last.text.length + block.text.length) <= AUTO_CHUNK_PROFILE.targetMaxChars) {
+      last.text = `${last.text}\n${block.text}`.trim();
+      if (!last.title) last.title = block.title;
+    } else {
+      merged.push({ ...block });
+    }
+  }
+  return merged.map((block) => block.text).filter(Boolean);
+}
+
 export function chunkText(text, options = {}) {
   const clean = normalizeText(text);
   if (!clean) return [];
+  if (!hasManualChunkOptions(options)) {
+    return semanticChunkText(clean);
+  }
   const { chunkSize, overlap } = normalizeChunkOptions(options);
 
   const sentences = splitBySentences(clean);
@@ -368,7 +451,8 @@ function hasTermFrequency(termFrequency, term) {
 }
 
 export function buildKnowledgeBase(documents, options = {}) {
-  const chunkOptions = normalizeChunkOptions(options);
+  const manualChunking = hasManualChunkOptions(options);
+  const chunkOptions = manualChunking ? normalizeChunkOptions(options) : { ...AUTO_CHUNK_PROFILE, semantic: true };
   const safeDocuments = (documents?.length ? documents : getDefaultDocuments())
     .map((doc, index) => ({
       id: `doc-${index + 1}`,
@@ -378,7 +462,7 @@ export function buildKnowledgeBase(documents, options = {}) {
     .filter((doc) => doc.text);
 
   const chunks = safeDocuments.flatMap((doc) =>
-    chunkText(doc.text, chunkOptions).map((chunk, index) => {
+    chunkText(doc.text, manualChunking ? chunkOptions : {}).map((chunk, index) => {
       const tokens = tokenize(chunk);
       const concepts = inferCoreConcepts(chunk, 6);
       return {
@@ -390,7 +474,7 @@ export function buildKnowledgeBase(documents, options = {}) {
         text: chunk,
         title: concepts[0] ? `${concepts[0]} 片段` : `资料片段 ${index + 1}`,
         concepts,
-        purpose: concepts.length ? `围绕 ${concepts.slice(0, 3).join("、")} 的本地检索片段。` : "从上传资料中切分出的本地检索片段。",
+        purpose: concepts.length ? `围绕 ${concepts.slice(0, 3).join("、")} 自动切出的语义检索片段。` : "从上传资料中自动切出的语义检索片段。",
         difficulty: "core",
         prerequisites: [],
         tokens,

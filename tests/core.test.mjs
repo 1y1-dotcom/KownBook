@@ -8,6 +8,7 @@ import {
   buildKnowledgeBase,
   answerQuestion,
   chunkText,
+  AUTO_CHUNK_PROFILE,
   DEFAULT_CHUNK_OPTIONS,
   generateQuiz,
   generateTargetedExercises,
@@ -112,6 +113,26 @@ test("chunkText keeps making progress when overlap is too large", () => {
 
   assert.ok(chunks.length >= 1);
   assert.ok(chunks.every((chunk) => chunk.length <= 180));
+});
+
+test("default chunking uses automatic semantic boundaries for taggable retrieval chunks", () => {
+  const text = `# TCP 连接建立
+TCP 三次握手用于确认客户端和服务端的发送能力、接收能力，并同步初始序列号。
+如果只有两次握手，服务端无法确认客户端是否收到自己的确认响应。
+
+# RAG 检索增强
+RAG 系统先检索资料片段，再让模型基于资料回答，并展示引用来源。
+向量索引用于把问题匹配到语义相关的片段。`;
+  const chunks = chunkText(text);
+  const kb = buildKnowledgeBase([{ name: "auto.md", text }]);
+
+  assert.ok(chunks.length >= 2);
+  assert.ok(chunks[0].includes("TCP"));
+  assert.ok(chunks[1].includes("RAG"));
+  assert.equal(kb.chunkOptions.mode, AUTO_CHUNK_PROFILE.mode);
+  assert.equal(kb.chunkOptions.semantic, true);
+  assert.ok(kb.chunks.every((chunk) => chunk.concepts.length > 0));
+  assert.ok(kb.chunks.every((chunk) => chunk.purpose));
 });
 
 test("answerQuestion retrieves relevant chunks and includes citations", () => {
@@ -274,13 +295,13 @@ test("index html imports markdown files as first-class documents", () => {
   assert.match(appSrc, /text\/plain/);
 });
 
-test("index html exposes the new chunk slider defaults and upper bounds", () => {
+test("index html removes manual chunk sliders and explains automatic semantic chunking", () => {
   const html = readFileSync(join(process.cwd(), "frontend", "index.html"), "utf8");
 
-  assert.match(html, /id="chunkSizeValue">900</);
-  assert.match(html, /id="chunkSize"[^>]*max="2000"[^>]*step="20"[^>]*value="900"/);
-  assert.match(html, /id="overlapValue">180</);
-  assert.match(html, /id="overlap"[^>]*max="400"[^>]*step="20"[^>]*value="180"/);
+  assert.doesNotMatch(html, /id="chunkSize"/);
+  assert.doesNotMatch(html, /id="overlap"/);
+  assert.match(html, /class="auto-chunk-card"/);
+  assert.match(html, /自动语义切分/);
 });
 
 test("app-core derives downstream features from uploaded documents", () => {
@@ -392,6 +413,9 @@ test("index html exposes graph mode selector and sends graphMode to ingest", () 
 
   const appSrc = readFileSync(join(process.cwd(), "frontend", "src", "app.js"), "utf8");
   assert.match(appSrc, /selectedGraphMode/);
+  assert.match(appSrc, /ingest\(state\.documents,\s*\{\s*graphMode: selectedGraphMode\(\)\s*\}\)/);
+  assert.doesNotMatch(appSrc, /chunkSize/);
+  assert.doesNotMatch(appSrc, /overlap/);
 });
 
 test("app renders mode-aware graph metadata", () => {
@@ -427,6 +451,54 @@ test("app graph renderer survives missing ECharts and renders categories", () =>
   assert.match(appSrc, /window\.echarts/);
   assert.match(appSrc, /chart-fallback/);
   assert.match(appSrc, /categories/);
+});
+
+test("app wires backend summary, practice generation, and practice grading", () => {
+  const appSrc = readFileSync(join(process.cwd(), "frontend", "src", "app.js"), "utf8");
+
+  assert.match(appSrc, /summaryMd/);
+  assert.match(appSrc, /state\.apiClient\.summary\(\)/);
+  assert.match(appSrc, /state\.apiClient\.generatePractice\(5\)/);
+  assert.match(appSrc, /state\.apiClient\.gradePractice\(state\.quiz, answers\)/);
+  assert.match(appSrc, /gradeTargetedExercises\(state\.quiz, answers\)/);
+});
+
+test("API returned targeted exercises are not overwritten by graph re-render", () => {
+  const appSrc = readFileSync(join(process.cwd(), "frontend", "src", "app.js"), "utf8");
+
+  assert.match(appSrc, /function renderTargetExercises\(options = \{\}\)/);
+  assert.match(appSrc, /options\.regenerate \|\| !state\.targetExercises\.length/);
+  assert.match(appSrc, /payload\.exercises \?\? generateTargetedExercises/);
+  assert.doesNotMatch(appSrc, /function renderTargetExercises\(\) \{\s*state\.targetExercises =/);
+});
+
+test("route and metrics markup matches available CSS classes", () => {
+  const appSrc = readFileSync(join(process.cwd(), "frontend", "src", "app.js"), "utf8");
+  const css = readFileSync(join(process.cwd(), "frontend", "styles", "main.css"), "utf8");
+
+  assert.match(appSrc, /class="plan-day"/);
+  assert.match(appSrc, /class="plan-day-head"/);
+  assert.match(appSrc, /class="metric-card"/);
+  assert.match(appSrc, /class="m-label"/);
+  assert.match(appSrc, /class="m-val"/);
+
+  for (const selector of [".summary-block", ".keyword-row", ".quiz-meta", ".target-item", ".insight-row", ".empty", ".chart-fallback"]) {
+    assert.match(css, new RegExp(selector.replace(".", "\\.")));
+  }
+});
+
+test("npm scripts and README expose the supported local workflow", () => {
+  const pkg = JSON.parse(readFileSync(join(process.cwd(), "package.json"), "utf8"));
+  const readme = readFileSync(join(process.cwd(), "README.md"), "utf8");
+
+  assert.equal(pkg.scripts.start, "npm run api");
+  assert.match(pkg.scripts.api, /scripts\/run-python\.mjs backend\/manage\.py runserver 127\.0\.0\.1:5000/);
+  assert.match(pkg.scripts.serve, /scripts\/static-server\.mjs frontend 4173/);
+  assert.match(pkg.scripts["test:backend"], /unittest discover -s backend\/tests -v/);
+  assert.match(readme, /npm run serve/);
+  assert.match(readme, /npm run api/);
+  assert.match(readme, /npm run test:backend/);
+  assert.match(readme, /npm run test:all/);
 });
 
 function extractFunctionSource(html, name) {

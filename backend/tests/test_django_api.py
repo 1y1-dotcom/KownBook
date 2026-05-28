@@ -90,6 +90,31 @@ class KnowBookDjangoApiTests(unittest.TestCase):
         self.assertGreaterEqual(compact_payload["knowledgeBase"]["stats"]["chunks"], 2)
         self.assertEqual(wide_payload["knowledgeBase"]["stats"]["documents"], 1)
 
+    def test_ingest_endpoint_uses_auto_semantic_chunking_without_manual_options(self):
+        text = (
+            "# TCP handshake\n"
+            "TCP confirms sender and receiver readiness before data exchange.\n\n"
+            "# RAG retrieval\n"
+            "RAG retrieves grounded chunks before the model writes an answer."
+        )
+
+        with patch("knowbook_api.views.get_ragflow_client", return_value=None), patch(
+            "knowbook_api.views.get_llm_client", return_value=None
+        ):
+            response = self.client.post(
+                "/api/ingest",
+                data=json.dumps({"documents": [{"name": "auto.md", "text": text}]}),
+                content_type="application/json",
+            )
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload["knowledgeBase"]["chunkOptions"]["mode"], "auto_semantic")
+        self.assertTrue(payload["knowledgeBase"]["chunkOptions"]["semantic"])
+        self.assertNotIn("chunkSize", payload["knowledgeBase"]["chunkOptions"])
+        self.assertNotIn("overlap", payload["knowledgeBase"]["chunkOptions"])
+        self.assertGreaterEqual(payload["knowledgeBase"]["stats"]["chunks"], 1)
+
     def test_ask_endpoint_returns_error_without_ragflow_and_llm(self):
         with patch("knowbook_api.views.get_ragflow_client", return_value=None), patch(
             "knowbook_api.views.get_llm_client", return_value=None
