@@ -615,6 +615,24 @@ body::after{
 .route-viz-step .route-branch-chips{
   display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;
 }
+.route-roadmap-meta{
+  display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;
+}
+.route-roadmap-meta span{
+  font-size:12px;color:var(--text-muted);background:var(--cream2);
+  border:1px solid var(--border);border-radius:8px;padding:3px 8px;
+}
+.node-roadmap-list{list-style:none;padding-left:0!important;margin-top:6px}
+.node-link-button{
+  width:100%;text-align:left;padding:7px 10px;border-radius:var(--r-md);
+  border:1px solid rgba(176,138,232,.45);background:var(--white);
+  color:var(--lavender-deep);font-family:var(--font);font-size:13px;
+  font-weight:800;cursor:pointer;
+}
+.node-link-button:hover{background:var(--lavender-light);border-color:var(--lavender)}
+.node-link-button.recommended{width:auto;display:inline-flex}
+.node-next-target{margin:6px 0 10px}
+.route-next-empty{font-size:13px;color:var(--text-muted)}
 
 /* ── RESPONSIVE hint ── */
 @media(max-width:900px){

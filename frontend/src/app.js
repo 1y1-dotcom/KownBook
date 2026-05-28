@@ -324,23 +324,118 @@ function renderGraph() {
   renderGraphData();
 }
 
+function findGraphNodeById(nodeId) {
+  return (state.graph?.nodes || []).find(function(node) { return node.id === nodeId; });
+}
+
+function getRoadmapEntry(nodeId, graphData = state.graph) {
+  return (graphData?.roadmap?.nodes || []).find(function(item) { return item.nodeId === nodeId; }) || {
+    nodeId,
+    prerequisiteNodeIds: [],
+    directPrerequisiteNodeIds: [],
+    nextNodeId: null
+  };
+}
+
+function compactGraphNode(node) {
+  if (!node) return null;
+  return {
+    id: node.id,
+    name: node.name,
+    type: node.type || "",
+    category: node.category || "",
+    summary: node.summary || ""
+  };
+}
+
+function orderedRoadmapNodeIds(graphData) {
+  var entries = graphData?.roadmap?.nodes || [];
+  var entryMap = Object.fromEntries(entries.map(function(entry) { return [entry.nodeId, entry]; }));
+  var ordered = [];
+  var seen = new Set();
+  var current = graphData?.roadmap?.sourceNodeId;
+  while (current && entryMap[current] && !seen.has(current)) {
+    ordered.push(current);
+    seen.add(current);
+    current = entryMap[current].nextNodeId;
+  }
+  (graphData.learningRoute || []).forEach(function(step) {
+    if (step.nodeId && !seen.has(step.nodeId)) {
+      ordered.push(step.nodeId);
+      seen.add(step.nodeId);
+    }
+  });
+  entries.forEach(function(entry) {
+    if (entry.nodeId && !seen.has(entry.nodeId)) {
+      ordered.push(entry.nodeId);
+      seen.add(entry.nodeId);
+    }
+  });
+  (graphData.nodes || []).forEach(function(node) {
+    if (node.id && !seen.has(node.id)) ordered.push(node.id);
+  });
+  return ordered;
+}
+
+function localNodeExplanation(node) {
+  var entry = getRoadmapEntry(node.id);
+  var prerequisiteNodes = (entry.prerequisiteNodeIds || [])
+    .map(findGraphNodeById)
+    .filter(Boolean)
+    .map(compactGraphNode);
+  var directPrerequisiteNodes = (entry.directPrerequisiteNodeIds || [])
+    .map(findGraphNodeById)
+    .filter(Boolean)
+    .map(compactGraphNode);
+  var recommendedNextNode = compactGraphNode(findGraphNodeById(entry.nextNodeId));
+  var learningPath = prerequisiteNodes.map(function(item) { return item.name; }).concat([node.name]);
+  if (recommendedNextNode?.name) learningPath.push(recommendedNextNode.name);
+  return {
+    nodeId: node.id,
+    title: node.name,
+    explanation: node.summary || node.name + " 是当前资料中的知识点。",
+    knowledgeBaseGrounding: node.summary || "本地模式使用前端规则提取的节点信息。",
+    modelExpansion: "开启 Django API 后会调用大模型补充推导、例子和延伸知识。",
+    learningPath,
+    prerequisiteNodes,
+    directPrerequisiteNodes,
+    recommendedNextNode,
+    examples: [],
+    pitfalls: ["只看节点名称，没有结合原文片段理解。"],
+    relatedConcepts: (state.graph.nodes || [])
+      .filter(function(n) { return n.id !== node.id; })
+      .slice(0, 4)
+      .map(function(n) { return n.name; }),
+    commonMistakes: ["只看节点名称，没有结合原文片段理解。"],
+    suggestedQuestions: [node.name + " 和哪些概念有关？"],
+    citations: []
+  };
+}
+
 function renderLearningRoute(graphData) {
   var container = document.getElementById("learningRouteView");
   if (!container) return;
-  var route = graphData.learningRoute || [];
-  if (!route.length) {
+  var orderedIds = orderedRoadmapNodeIds(graphData);
+  if (!orderedIds.length) {
     container.innerHTML = '<div class="route-empty">尚无学习路线。刷新图谱或上传更多资料。</div>';
     return;
   }
+  var routeByNodeId = Object.fromEntries((graphData.learningRoute || []).map(function(step) { return [step.nodeId, step]; }));
+  var nodeById = Object.fromEntries((graphData.nodes || []).map(function(node) { return [node.id, node]; }));
   var html = '<div class="route-visualization">';
-  route.forEach(function(step) {
-    var branchGroup = (graphData.branchGroups || []).find(function(bg) { return bg.options.some(function(o) { return o.nodeId === step.nodeId; }); });
-    html += '<div class="route-viz-step active" data-node-id="' + escapeHtml(step.nodeId) + '">'
+  orderedIds.forEach(function(nodeId, index) {
+    var node = nodeById[nodeId] || {};
+    var step = routeByNodeId[nodeId] || {};
+    var entry = getRoadmapEntry(nodeId, graphData);
+    var nextNode = nodeById[entry.nextNodeId];
+    var prerequisiteCount = (entry.prerequisiteNodeIds || []).length;
+    html += '<div class="route-viz-step active" data-node-id="' + escapeHtml(nodeId) + '">'
       + '<div class="viz-content">'
       + '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">'
-      + '<strong style="font-size:15px;color:var(--text-head)">' + escapeHtml(step.title) + '</strong>'
-      + '<span class="route-step-badge">Step ' + (step.stage || "1") + '</span></div>'
-      + '<p style="font-size:13px;color:var(--text-muted);margin-top:6px">' + escapeHtml(step.whyLearnNow || "") + '</p>'
+      + '<strong style="font-size:15px;color:var(--text-head)">' + escapeHtml(step.title || node.name || nodeId) + '</strong>'
+      + '<span class="route-step-badge">' + (nodeId === graphData.roadmap?.sourceNodeId ? "源头" : "Step " + (step.stage || index + 1)) + '</span></div>'
+      + '<p style="font-size:13px;color:var(--text-muted);margin-top:6px">' + escapeHtml(step.whyLearnNow || node.summary || "点击查看这个知识点的前置知识和推荐下一步。") + '</p>'
+      + '<div class="route-roadmap-meta"><span>前置 ' + prerequisiteCount + ' 个</span><span>下一步：' + escapeHtml(nextNode?.name || "暂无推荐后置") + '</span></div>'
       + (step.branchOptions && step.branchOptions.length ? '<div class="route-branch-chips">' + step.branchOptions.map(function(b) { return '<button class="route-branch-button" data-node-id="' + escapeHtml(b.nodeId) + '">' + escapeHtml(b.title) + '</button>'; }).join("") + '</div>' : "")
       + (step.recommendedQuestions && step.recommendedQuestions.length ? '<div style="margin-top:8px;font-size:11px;color:var(--text-hint)">' + step.recommendedQuestions.map(function(q) { return '<span style="font-size:12px;color:var(--lavender-deep);background:var(--lavender-light);padding:2px 8px;border-radius:8px;margin-right:4px;display:inline-block">' + escapeHtml(q) + '</span>'; }).join("") + '</div>' : "")
       + '</div></div>';
@@ -352,53 +447,55 @@ function renderLearningRoute(graphData) {
   container.innerHTML = html;
 
   container.querySelectorAll(".route-branch-button").forEach(function(btn) {
-    btn.addEventListener("click", function(e) { e.stopPropagation(); var node = (state.graph.nodes || []).find(function(n) { return n.id === btn.dataset.nodeId; }); if (node) explainGraphNode(node); });
+    btn.addEventListener("click", function(e) { e.stopPropagation(); var node = findGraphNodeById(btn.dataset.nodeId); if (node) explainGraphNode(node); });
   });
   container.querySelectorAll(".route-viz-step").forEach(function(el) {
-    el.addEventListener("click", function() { var node = (state.graph.nodes || []).find(function(n) { return n.id === el.dataset.nodeId; }); if (node) explainGraphNode(node); });
+    el.addEventListener("click", function() { var node = findGraphNodeById(el.dataset.nodeId); if (node) explainGraphNode(node); });
   });
 }
 
 async function explainGraphNode(node) {
-  if (!node) return;
+  var fullNode = findGraphNodeById(node?.id) || node;
+  if (!fullNode) return;
   var panel = document.getElementById("graphExplanation");
   if (!panel) return;
-  panel.innerHTML = '<h3>' + escapeHtml(node.name) + '</h3><p style="color:var(--text-muted)">正在生成讲解…</p>';
+  panel.innerHTML = '<h3>' + escapeHtml(fullNode.name) + '</h3><p style="color:var(--text-muted)">正在生成讲解…</p>';
 
   if (state.apiMode) {
     try {
       refreshApiClient();
-      var data = await state.apiClient.explainGraphNode(node.id);
+      var data = await state.apiClient.explainGraphNode(fullNode.id);
       renderNodeExplanation(data);
       return;
     } catch (error) {
       setApiMessage("图谱节点讲解失败：" + error.message, "error");
     }
   }
-  renderNodeExplanation({
-    title: node.name,
-    explanation: node.summary || node.name + " 是当前资料中的知识点。",
-    knowledgeBaseGrounding: node.summary || "本地模式使用前端规则提取的节点信息。",
-    modelExpansion: "开启 Django API 后会调用大模型补充推导、例子和延伸知识。",
-    learningPath: [node.name],
-    examples: [],
-    pitfalls: ["只看节点名称，没有结合原文片段理解。"],
-    relatedConcepts: (state.graph.nodes || [])
-      .filter(function(n) { return n.id !== node.id; })
-      .slice(0, 4)
-      .map(function(n) { return n.name; }),
-    commonMistakes: ["只看节点名称，没有结合原文片段理解。"],
-    suggestedQuestions: [node.name + " 和哪些概念有关？"],
-    citations: []
-  });
+  renderNodeExplanation(localNodeExplanation(fullNode));
 }
 
 function renderNodeExplanation(data) {
   var panel = document.getElementById("graphExplanation");
   if (!panel) return;
   var d = data || {};
+  var renderRoadmapNode = function(item) {
+    var node = typeof item === "string" ? { name: item } : (item || {});
+    if (node.id) {
+      return '<li><button type="button" class="node-link-button" data-node-id="' + escapeHtml(node.id) + '">' + escapeHtml(node.name || node.id) + '</button></li>';
+    }
+    return '<li>' + escapeHtml(node.name || "未知节点") + '</li>';
+  };
+  var prerequisiteNodes = d.prerequisiteNodes || [];
+  var directPrerequisiteNodes = d.directPrerequisiteNodes || [];
+  var nextNode = d.recommendedNextNode;
+  var nextHtml = nextNode && (nextNode.id || nextNode.name)
+    ? '<button type="button" class="node-link-button recommended" data-node-id="' + escapeHtml(nextNode.id || "") + '">' + escapeHtml(nextNode.name || nextNode.id || "推荐后置") + '</button>'
+    : '<span class="route-next-empty">暂无推荐后置</span>';
   panel.innerHTML = '<h3>' + escapeHtml(d.title || "知识点讲解") + '</h3>'
     + '<p>' + escapeHtml(d.explanation || "") + '</p>'
+    + '<p><strong>前置知识</strong></p><ul class="node-roadmap-list">' + (prerequisiteNodes.length ? prerequisiteNodes.map(renderRoadmapNode).join("") : '<li>暂无前置知识</li>') + '</ul>'
+    + '<p><strong>直接前置</strong></p><ul class="node-roadmap-list">' + (directPrerequisiteNodes.length ? directPrerequisiteNodes.map(renderRoadmapNode).join("") : '<li>暂无直接前置</li>') + '</ul>'
+    + '<p><strong>推荐后置</strong></p><div class="node-next-target">' + nextHtml + '</div>'
     + '<p><strong>资料依据</strong></p><p>' + escapeHtml(d.knowledgeBaseGrounding || "暂无") + '</p>'
     + '<p><strong>模型补充</strong></p><p>' + escapeHtml(d.modelExpansion || "暂无") + '</p>'
     + '<p><strong>学习路径</strong></p><ul>' + (d.learningPath || []).map(function(item) { return '<li>' + escapeHtml(item) + '</li>'; }).join("") + '</ul>'
@@ -406,6 +503,12 @@ function renderNodeExplanation(data) {
     + '<p><strong>相关概念</strong></p><ul>' + (d.relatedConcepts || []).map(function(item) { return '<li>' + escapeHtml(item) + '</li>'; }).join("") + '</ul>'
     + '<p><strong>建议追问</strong></p><ul>' + (d.suggestedQuestions || []).map(function(item) { return '<li>' + escapeHtml(item) + '</li>'; }).join("") + '</ul>'
     + '<p><strong>引用线索</strong></p><ul>' + (d.citations || []).map(function(item) { return '<li>' + escapeHtml(item.source || "资料") + ' · chunk ' + (item.chunkIndex || 1) + (item.quote ? "：" + escapeHtml(item.quote) : "") + '</li>'; }).join("") + '</ul>';
+  panel.querySelectorAll(".node-link-button").forEach(function(btn) {
+    btn.addEventListener("click", function() {
+      var node = findGraphNodeById(btn.dataset.nodeId);
+      if (node) explainGraphNode(node);
+    });
+  });
 }
 
 function renderGraphJson() {
@@ -414,6 +517,7 @@ function renderGraphJson() {
       engine: state.graph.engine,
       nodes: state.graph.nodes.map(({ termFrequency, ...node }) => node),
       links: state.graph.links,
+      roadmap: state.graph.roadmap,
       highlightedPath: state.graphPath,
       weakNodes: Object.entries(state.nodeMastery)
         .filter(([, mastery]) => mastery < 0.6)

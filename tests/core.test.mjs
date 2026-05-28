@@ -178,6 +178,26 @@ test("extractKnowledgeGraph returns ECharts-ready nodes and relations", () => {
   assert.ok(graph.links.every((link) => link.source && link.target && link.value));
 });
 
+test("extractKnowledgeGraph builds roadmap source, prerequisites, and one next node", () => {
+  const kb = buildKnowledgeBase([
+    {
+      name: "rmq.md",
+      text: "二维 RMQ 问题、静态区间查询、ST表、二维前缀和、线段树高频更新。ST表和二维前缀和适合静态查询，线段树适合高频更新。"
+    }
+  ]);
+  const graph = extractKnowledgeGraph(kb, { graphMode: "algorithm_problem_solution" });
+  const roadmap = graph.roadmap;
+
+  assert.ok(roadmap.sourceNodeId);
+  assert.ok(roadmap.nodes.length >= graph.nodes.length);
+  assert.ok(roadmap.nodes.every((entry) => !Array.isArray(entry.nextNodeId)));
+
+  const routeNodeIds = graph.learningRoute.map((step) => step.nodeId).filter(Boolean);
+  const lastRouteEntry = roadmap.nodes.find((entry) => entry.nodeId === routeNodeIds.at(-1));
+  assert.ok(lastRouteEntry.prerequisiteNodeIds.includes(routeNodeIds[0]));
+  assert.ok(lastRouteEntry.directPrerequisiteNodeIds.length >= 1);
+});
+
 test("highlightKnowledgePath maps a RAG answer to related graph nodes", () => {
   const kb = buildKnowledgeBase([{ name: "计算机网络.md", text: sampleText }]);
   const graph = extractKnowledgeGraph(kb);
@@ -365,6 +385,7 @@ test("index html exposes graph mode selector and sends graphMode to ingest", () 
 
   assert.match(html, /id="graphMode"/);
   assert.match(html, /value="auto"/);
+  assert.match(html, /chapter_learning_route/);
   assert.match(html, /algorithm_problem_solution/);
   assert.match(html, /systems_layered/);
   assert.match(html, /fullstack_component_dependency/);
@@ -390,10 +411,14 @@ test("app renders learning route as the primary graph view", () => {
   assert.match(src, /learningRoute/);
   assert.match(src, /branchOptions/);
   assert.match(src, /whyLearnNow/);
+  assert.match(src, /前置知识/);
+  assert.match(src, /推荐后置/);
+  assert.match(src, /node-link-button/);
 
   const coreSrc = readFileSync(join(process.cwd(), "frontend", "src", "app-core.js"), "utf8");
   assert.match(coreSrc, /extendsTo/);
   assert.match(coreSrc, /buildLearningRouteFromGraph/);
+  assert.match(coreSrc, /buildGraphRoadmap/);
 });
 
 test("app graph renderer survives missing ECharts and renders categories", () => {

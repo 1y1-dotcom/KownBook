@@ -189,6 +189,9 @@ class LLMClient:
             "knowledgeBaseGrounding": "",
             "modelExpansion": "",
             "learningPath": [],
+            "prerequisiteNodes": [],
+            "directPrerequisiteNodes": [],
+            "recommendedNextNode": None,
             "examples": [],
             "pitfalls": [],
             "relatedConcepts": [],
@@ -201,8 +204,10 @@ class LLMClient:
                 "You are KnowBook's graph node explainer. Return strict JSON only. Explain the node using both "
                 "knowledge base evidence and your own subject knowledge. Clearly separate uploaded material "
                 "evidence from model expansion. Required fields: nodeId,title,explanation,"
-                "knowledgeBaseGrounding,modelExpansion,learningPath,examples,pitfalls,relatedConcepts,"
-                "commonMistakes,suggestedQuestions,citations."
+                "knowledgeBaseGrounding,modelExpansion,learningPath,prerequisiteNodes,"
+                "directPrerequisiteNodes,recommendedNextNode,examples,pitfalls,relatedConcepts,"
+                "commonMistakes,suggestedQuestions,citations. Use pathContext.roadmap to list all prerequisite "
+                "nodes and one recommended next node; do not invent more than one next node."
             ),
             {"node": node, "neighbors": neighbors, "chunks": chunks[:6], "pathContext": path_context or {}},
             fallback,

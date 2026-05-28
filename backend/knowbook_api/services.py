@@ -301,6 +301,46 @@ def graph_neighbors(node_id):
     return neighbors
 
 
+def _compact_graph_node(node):
+    if not node:
+        return None
+    return {
+        "id": node.get("id", ""),
+        "name": node.get("name", ""),
+        "type": node.get("type", ""),
+        "category": node.get("category", ""),
+        "summary": node.get("summary", ""),
+    }
+
+
+def roadmap_context_for_node(node_id):
+    graph_data = STATE.get("graph", {})
+    node_by_id = {node.get("id"): node for node in graph_data.get("nodes", []) if node.get("id")}
+    roadmap = graph_data.get("roadmap") or {}
+    roadmap_nodes = roadmap.get("nodes") or []
+    roadmap_entry = next((item for item in roadmap_nodes if item.get("nodeId") == node_id), None) or {
+        "nodeId": node_id,
+        "prerequisiteNodeIds": [],
+        "directPrerequisiteNodeIds": [],
+        "nextNodeId": None,
+    }
+    prerequisite_nodes = [
+        _compact_graph_node(node_by_id.get(item))
+        for item in roadmap_entry.get("prerequisiteNodeIds", [])
+    ]
+    direct_prerequisite_nodes = [
+        _compact_graph_node(node_by_id.get(item))
+        for item in roadmap_entry.get("directPrerequisiteNodeIds", [])
+    ]
+    return {
+        "sourceNode": _compact_graph_node(node_by_id.get(roadmap.get("sourceNodeId"))),
+        "roadmapNode": roadmap_entry,
+        "prerequisiteNodes": [node for node in prerequisite_nodes if node],
+        "directPrerequisiteNodes": [node for node in direct_prerequisite_nodes if node],
+        "recommendedNextNode": _compact_graph_node(node_by_id.get(roadmap_entry.get("nextNodeId"))),
+    }
+
+
 def chunks_for_node(node):
     chunk_ids = set(node.get("sourceChunkIds") or [])
     chunks = [chunk for chunk in STATE.get("kb", {}).get("chunks", []) if chunk.get("id") in chunk_ids]
@@ -314,17 +354,31 @@ def graph_path_context(node_id):
     graph_data = STATE.get("graph", {})
     incoming = [link for link in graph_data.get("links", []) if link.get("target") == node_id]
     outgoing = [link for link in graph_data.get("links", []) if link.get("source") == node_id]
-    return {"incoming": incoming[:6], "outgoing": outgoing[:6], "depthProfile": graph_data.get("depthProfile", [])}
+    return {
+        "incoming": incoming[:6],
+        "outgoing": outgoing[:6],
+        "depthProfile": graph_data.get("depthProfile", []),
+        "roadmap": roadmap_context_for_node(node_id),
+    }
 
 
 def fallback_node_explanation(node, chunks):
+    roadmap = roadmap_context_for_node(node.get("id"))
+    prerequisite_names = [item.get("name") for item in roadmap["prerequisiteNodes"] if item.get("name")]
+    next_node = roadmap.get("recommendedNextNode")
+    learning_path = [*prerequisite_names, node.get("name", "")]
+    if next_node and next_node.get("name"):
+        learning_path.append(next_node["name"])
     return {
         "nodeId": node.get("id", ""),
         "title": node.get("name", "知识点讲解"),
         "explanation": node.get("summary") or f"{node.get('name', '该知识点')} 是当前知识库中的相关概念。",
         "knowledgeBaseGrounding": "；".join(chunk.get("text", "")[:120] for chunk in chunks[:2]),
         "modelExpansion": "",
-        "learningPath": [node.get("name", "")],
+        "learningPath": learning_path,
+        "prerequisiteNodes": roadmap["prerequisiteNodes"],
+        "directPrerequisiteNodes": roadmap["directPrerequisiteNodes"],
+        "recommendedNextNode": next_node,
         "examples": [],
         "pitfalls": ["只记住术语名称，但没有回到原文片段确认上下文。"],
         "relatedConcepts": [item["node"].get("name") for item in graph_neighbors(node.get("id"))[:5]],

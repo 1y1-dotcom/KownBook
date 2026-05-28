@@ -1254,6 +1254,113 @@ def build_learning_route(graph, kb):
     return _learning_route_for_algorithm(graph)
 
 
+def _append_unique_node_id(items, node_id):
+    if node_id and node_id not in items:
+        items.append(node_id)
+
+
+def build_graph_roadmap(graph):
+    nodes = [node for node in graph.get("nodes", []) if node.get("id")]
+    node_ids = {node["id"] for node in nodes}
+    graph_order = {node["id"]: index for index, node in enumerate(nodes)}
+    name_to_id = {node.get("name"): node.get("id") for node in nodes if node.get("name")}
+    steps = graph.get("learningRoute") or []
+    route_ids = []
+    for step in steps:
+        node_id = step.get("nodeId")
+        if node_id in node_ids and node_id not in route_ids:
+            route_ids.append(node_id)
+    route_index = {node_id: index for index, node_id in enumerate(route_ids)}
+
+    def sort_key(node_id):
+        return (route_index.get(node_id, 1_000_000), graph_order.get(node_id, 1_000_000), str(node_id))
+
+    direct_prerequisites = {node["id"]: [] for node in nodes}
+    direct_successors = {node["id"]: [] for node in nodes}
+    for link in graph.get("links", []):
+        source = link.get("source")
+        target = link.get("target")
+        relation = link.get("type")
+        if source not in node_ids or target not in node_ids:
+            continue
+        if relation == "prerequisite_of":
+            _append_unique_node_id(direct_prerequisites[target], source)
+            _append_unique_node_id(direct_successors[source], target)
+        elif relation == "depends_on":
+            _append_unique_node_id(direct_prerequisites[source], target)
+            _append_unique_node_id(direct_successors[target], source)
+
+    for index, node_id in enumerate(route_ids):
+        if index > 0:
+            _append_unique_node_id(direct_prerequisites[node_id], route_ids[index - 1])
+        step = steps[index] if index < len(steps) else {}
+        for title in step.get("learnAfter") or []:
+            prerequisite_id = name_to_id.get(title) or (title if title in node_ids else None)
+            if prerequisite_id and prerequisite_id != node_id:
+                _append_unique_node_id(direct_prerequisites[node_id], prerequisite_id)
+
+    route_next = {
+        route_ids[index]: route_ids[index + 1]
+        for index in range(len(route_ids) - 1)
+    }
+
+    def all_prerequisites_for(node_id):
+        seen = set()
+
+        def visit(current_id):
+            for prerequisite_id in sorted(direct_prerequisites.get(current_id, []), key=sort_key):
+                if prerequisite_id == node_id:
+                    continue
+                if prerequisite_id in seen:
+                    continue
+                seen.add(prerequisite_id)
+                visit(prerequisite_id)
+
+        visit(node_id)
+        return sorted(seen, key=sort_key)
+
+    source_node_id = None
+    candidates = list(graph.get("startNodes") or [])
+    if route_ids:
+        candidates.append(route_ids[0])
+    for candidate in candidates:
+        if candidate in node_ids:
+            source_node_id = candidate
+            break
+    if not source_node_id:
+        no_prerequisite_nodes = [
+            node["id"]
+            for node in nodes
+            if not direct_prerequisites.get(node["id"])
+        ]
+        if no_prerequisite_nodes:
+            source_node_id = sorted(no_prerequisite_nodes, key=sort_key)[0]
+    if not source_node_id and nodes:
+        source_node_id = nodes[0]["id"]
+
+    roadmap_nodes = []
+    for node in nodes:
+        node_id = node["id"]
+        direct_ids = sorted(direct_prerequisites.get(node_id, []), key=sort_key)
+        next_id = route_next.get(node_id)
+        if not next_id:
+            successors = sorted(direct_successors.get(node_id, []), key=sort_key)
+            next_id = successors[0] if successors else None
+        roadmap_nodes.append(
+            {
+                "nodeId": node_id,
+                "prerequisiteNodeIds": all_prerequisites_for(node_id),
+                "directPrerequisiteNodeIds": direct_ids,
+                "nextNodeId": next_id,
+            }
+        )
+
+    return {
+        "sourceNodeId": source_node_id or "",
+        "nodes": roadmap_nodes,
+    }
+
+
 def augment_graph_for_learning_route(graph, kb, context_coverage=None, context_batches=None, context_strategy=None):
     metadata = _default_context_metadata(kb, context_coverage=context_coverage, context_batches=context_batches, context_strategy=context_strategy)
     steps = graph.get("learningRoute") or []
@@ -1262,12 +1369,14 @@ def augment_graph_for_learning_route(graph, kb, context_coverage=None, context_b
     progression_summary = graph.get("progressionSummary") or ""
     if not steps:
         steps, start_nodes, branch_groups, progression_summary = build_learning_route(graph, kb)
+    graph_with_route = {**graph, "learningRoute": steps, "startNodes": start_nodes}
     return {
         **graph,
         "learningRoute": steps,
         "startNodes": start_nodes,
         "branchGroups": branch_groups,
         "progressionSummary": progression_summary,
+        "roadmap": build_graph_roadmap(graph_with_route),
         "contextCoverage": graph.get("contextCoverage") or metadata["contextCoverage"],
         "contextBatches": graph.get("contextBatches") or metadata["contextBatches"],
         "contextStrategy": graph.get("contextStrategy") or metadata["contextStrategy"],

@@ -657,6 +657,14 @@ export function extractKnowledgeGraph(kb, options = {}) {
     ...(kb?.chunks ?? []).map((chunk) => chunk.text ?? "")
   ].join("\n").toLowerCase();
   const templates = {
+    chapter_learning_route: {
+      label: "章节化学习路线图",
+      nodeTypes: ["chapter", "concept", "exam_point", "formula_or_algorithm", "external_prerequisite"],
+      relationTypes: ["prerequisite_of", "belongs_to", "related_to", "easy_to_confuse_with"],
+      depthProfile: ["chapter", "concept", "formula_or_algorithm", "exam_point", "external_prerequisite"],
+      pathSkeleton: "章节 -> 核心概念 -> 公式/算法 -> 高频考点 -> 前置补充",
+      entityTypes: ["章节标题", "核心概念", "高频考法", "公式与算法"]
+    },
     algorithm_problem_solution: {
       label: "算法与数据结构图谱",
       nodeTypes: ["scenario", "thinking_model", "solution", "implementation", "complexity_boundary"],
@@ -818,7 +826,7 @@ export function extractKnowledgeGraph(kb, options = {}) {
     }, kb);
   }
   // For newer template modes without hardcoded nodes, use phrase-based graph with template metadata
-  if (mode === "network_protocol" || mode === "ai_rag_knowledge") {
+  if (mode === "chapter_learning_route" || mode === "network_protocol" || mode === "ai_rag_knowledge") {
     var phraseGraph = _buildPhraseGraphData(kb);
     phraseGraph.mode = mode;
     phraseGraph.modeLabel = template.label;
@@ -1095,6 +1103,113 @@ export function buildLearningRouteFromGraph(graphData, kb) {
   return _buildAlgorithmRoute(graphData);
 }
 
+function _appendUniqueNodeId(items, nodeId) {
+  if (nodeId && !items.includes(nodeId)) items.push(nodeId);
+}
+
+export function buildGraphRoadmap(graphData = {}) {
+  const nodes = (graphData.nodes || []).filter(node => node.id);
+  const nodeIds = new Set(nodes.map(node => node.id));
+  const graphOrder = Object.fromEntries(nodes.map((node, index) => [node.id, index]));
+  const nameToId = Object.fromEntries(nodes.filter(node => node.name).map(node => [node.name, node.id]));
+  const steps = graphData.learningRoute || [];
+  const routeIds = [];
+  const stepByNodeId = {};
+  for (const step of steps) {
+    if (step.nodeId && nodeIds.has(step.nodeId)) {
+      _appendUniqueNodeId(routeIds, step.nodeId);
+      if (!stepByNodeId[step.nodeId]) stepByNodeId[step.nodeId] = step;
+    }
+  }
+  const routeIndex = Object.fromEntries(routeIds.map((nodeId, index) => [nodeId, index]));
+  const sortKey = (nodeId) => [
+    routeIndex[nodeId] ?? 1000000,
+    graphOrder[nodeId] ?? 1000000,
+    String(nodeId)
+  ];
+  const compareNodeIds = (left, right) => {
+    const a = sortKey(left);
+    const b = sortKey(right);
+    return a[0] - b[0] || a[1] - b[1] || a[2].localeCompare(b[2]);
+  };
+  const directPrerequisites = Object.fromEntries(nodes.map(node => [node.id, []]));
+  const directSuccessors = Object.fromEntries(nodes.map(node => [node.id, []]));
+
+  for (const link of graphData.links || []) {
+    const source = link.source;
+    const target = link.target;
+    if (!nodeIds.has(source) || !nodeIds.has(target)) continue;
+    if (link.type === "prerequisite_of") {
+      _appendUniqueNodeId(directPrerequisites[target], source);
+      _appendUniqueNodeId(directSuccessors[source], target);
+    } else if (link.type === "depends_on") {
+      _appendUniqueNodeId(directPrerequisites[source], target);
+      _appendUniqueNodeId(directSuccessors[target], source);
+    }
+  }
+
+  routeIds.forEach(function(nodeId, index) {
+    if (index > 0) _appendUniqueNodeId(directPrerequisites[nodeId], routeIds[index - 1]);
+    const step = stepByNodeId[nodeId] || {};
+    for (const title of step.learnAfter || []) {
+      const prerequisiteId = nameToId[title] || (nodeIds.has(title) ? title : null);
+      if (prerequisiteId && prerequisiteId !== nodeId) {
+        _appendUniqueNodeId(directPrerequisites[nodeId], prerequisiteId);
+      }
+    }
+  });
+
+  const routeNext = {};
+  for (let index = 0; index < routeIds.length - 1; index += 1) {
+    routeNext[routeIds[index]] = routeIds[index + 1];
+  }
+
+  function allPrerequisitesFor(nodeId) {
+    const seen = new Set();
+    function visit(currentId) {
+      for (const prerequisiteId of [...(directPrerequisites[currentId] || [])].sort(compareNodeIds)) {
+        if (prerequisiteId === nodeId) continue;
+        if (seen.has(prerequisiteId)) continue;
+        seen.add(prerequisiteId);
+        visit(prerequisiteId);
+      }
+    }
+    visit(nodeId);
+    return [...seen].sort(compareNodeIds);
+  }
+
+  let sourceNodeId = "";
+  const candidates = [...(graphData.startNodes || [])];
+  if (routeIds.length) candidates.push(routeIds[0]);
+  for (const candidate of candidates) {
+    if (nodeIds.has(candidate)) {
+      sourceNodeId = candidate;
+      break;
+    }
+  }
+  if (!sourceNodeId) {
+    const noPrerequisiteNodes = nodes
+      .map(node => node.id)
+      .filter(nodeId => !(directPrerequisites[nodeId] || []).length)
+      .sort(compareNodeIds);
+    sourceNodeId = noPrerequisiteNodes[0] || nodes[0]?.id || "";
+  }
+
+  return {
+    sourceNodeId,
+    nodes: nodes.map(function(node) {
+      const directIds = [...(directPrerequisites[node.id] || [])].sort(compareNodeIds);
+      const successorIds = [...(directSuccessors[node.id] || [])].sort(compareNodeIds);
+      return {
+        nodeId: node.id,
+        prerequisiteNodeIds: allPrerequisitesFor(node.id),
+        directPrerequisiteNodeIds: directIds,
+        nextNodeId: routeNext[node.id] || successorIds[0] || null
+      };
+    })
+  };
+}
+
 function _buildAlgorithmRoute(graph) {
   const scenario = _findNode(graph, [], ["scenario"]);
   const thinking = _findNode(graph, ["静态预处理 + 常数时间查询"], ["thinking_model"]);
@@ -1180,7 +1295,8 @@ export function withLearningRoute(graphData, kb) {
     ? { learningRoute: graphData.learningRoute, startNodes: graphData.startNodes || [], branchGroups: graphData.branchGroups || [], progressionSummary: graphData.progressionSummary || "" }
     : buildLearningRouteFromGraph(graphData, kb);
   const totalChunks = (kb?.chunks || []).length;
-  return { ...graphData, ...route, contextCoverage: graphData.contextCoverage || { chunksRead: totalChunks, totalChunks, coverageRatio: totalChunks ? 1 : 0 }, contextBatches: graphData.contextBatches || Math.max(1, Math.ceil(totalChunks / 6) || 1), contextStrategy: graphData.contextStrategy || "full_batch_route_summarization" };
+  const graphWithRoute = { ...graphData, ...route };
+  return { ...graphWithRoute, roadmap: buildGraphRoadmap(graphWithRoute), contextCoverage: graphData.contextCoverage || { chunksRead: totalChunks, totalChunks, coverageRatio: totalChunks ? 1 : 0 }, contextBatches: graphData.contextBatches || Math.max(1, Math.ceil(totalChunks / 6) || 1), contextStrategy: graphData.contextStrategy || "full_batch_route_summarization" };
 }
 
 

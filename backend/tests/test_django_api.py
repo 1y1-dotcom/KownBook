@@ -1294,6 +1294,10 @@ class KnowBookDjangoApiTests(unittest.TestCase):
         self.assertTrue(graph["startNodes"])
         self.assertIn("branchGroups", graph)
         self.assertIn("progressionSummary", graph)
+        self.assertIn("roadmap", graph)
+        self.assertTrue(graph["roadmap"]["sourceNodeId"])
+        self.assertTrue(graph["roadmap"]["nodes"])
+        self.assertTrue(all(not isinstance(item.get("nextNodeId"), list) for item in graph["roadmap"]["nodes"]))
         first_step = graph["learningRoute"][0]
         self.assertIn("whyLearnNow", first_step)
         self.assertIn("extendsTo", first_step)
@@ -1377,7 +1381,66 @@ class KnowBookDjangoApiTests(unittest.TestCase):
         external_nodes = [node for node in graph["nodes"] if node["type"] == "external_prerequisite"]
         self.assertTrue(external_nodes)
         self.assertTrue(all(node["metadata"].get("external") for node in external_nodes))
-        self.assertTrue(any(link["type"] == "prerequisite_of" for link in graph["links"]))
+        prerequisite_links = [link for link in graph["links"] if link["type"] == "prerequisite_of"]
+        self.assertTrue(prerequisite_links)
+        first_link = prerequisite_links[0]
+        target_roadmap = next(item for item in graph["roadmap"]["nodes"] if item["nodeId"] == first_link["target"])
+        self.assertIn(first_link["source"], target_roadmap["prerequisiteNodeIds"])
+        self.assertIn(first_link["source"], target_roadmap["directPrerequisiteNodeIds"])
+
+    def test_graph_explain_returns_roadmap_prerequisites_and_next_node(self):
+        class EmptyLLMClient:
+            def generate_knowledge_enrichment(self, kb, graph_mode=None, graph_template=None):
+                return {}
+
+            def explain_graph_node(self, node, neighbors, chunks, path_context=None):
+                return {}
+
+        with patch("knowbook_api.views.get_ragflow_client", return_value=None), patch(
+            "knowbook_api.views.get_llm_client", return_value=EmptyLLMClient()
+        ):
+            ingest = self.client.post(
+                "/api/ingest",
+                data=json.dumps(
+                    {
+                        "documents": [
+                            {
+                                "name": "rmq-chapter.md",
+                                "text": (
+                                    "# RMQ 专题\n"
+                                    "二维前缀和可以解决静态矩形求和，但要先理解一维前缀和。\n"
+                                    "高频考法：区分二维前缀和与线段树的适用场景。\n"
+                                ),
+                            }
+                        ],
+                        "graphMode": "chapter_learning_route",
+                    }
+                ),
+                content_type="application/json",
+            )
+            graph = ingest.json()["graph"]
+            prerequisite_link = next(link for link in graph["links"] if link["type"] == "prerequisite_of")
+            source_response = self.client.post(
+                "/api/graph/explain",
+                data=json.dumps({"nodeId": prerequisite_link["source"]}),
+                content_type="application/json",
+            )
+            target_response = self.client.post(
+                "/api/graph/explain",
+                data=json.dumps({"nodeId": prerequisite_link["target"]}),
+                content_type="application/json",
+            )
+
+        self.assertEqual(source_response.status_code, 200)
+        self.assertEqual(target_response.status_code, 200)
+        source_payload = source_response.json()
+        target_payload = target_response.json()
+        self.assertIn("prerequisiteNodes", target_payload)
+        self.assertIn("directPrerequisiteNodes", target_payload)
+        self.assertIn("recommendedNextNode", source_payload)
+        self.assertTrue(any(node["id"] == prerequisite_link["source"] for node in target_payload["prerequisiteNodes"]))
+        self.assertTrue(source_payload["recommendedNextNode"])
+        self.assertIsInstance(source_payload["recommendedNextNode"], dict)
 
     def test_ingest_batches_full_chunk_set_for_route_summary(self):
         class RouteSummaryLLMClient:

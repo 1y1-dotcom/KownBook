@@ -399,7 +399,13 @@ def graph_explain(request):
             explanation = llm_client.explain_graph_node(node, graph_neighbors(node_id), chunks)
     except RAGFlowError:
         explanation = fallback_node_explanation(node, chunks)
-    explanation = {**fallback_node_explanation(node, chunks), **(explanation or {}), "nodeId": node_id}
+    fallback_explanation = fallback_node_explanation(node, chunks)
+    explanation = {**fallback_explanation, **(explanation or {}), "nodeId": node_id}
+    for key in ["learningPath", "prerequisiteNodes", "directPrerequisiteNodes"]:
+        if not explanation.get(key):
+            explanation[key] = fallback_explanation.get(key, [])
+    if not explanation.get("recommendedNextNode"):
+        explanation["recommendedNextNode"] = fallback_explanation.get("recommendedNextNode")
     from knowbook_api.services import insert_node_explanation
 
     insert_node_explanation(node_id, explanation)
