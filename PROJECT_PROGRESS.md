@@ -547,36 +547,36 @@ GET  /api/graph
 1. 确认用户有 RAGFlow 的 BASE_URL、API_KEY、DATASET_ID、CHAT_ID。
 2. 设置环境变量。
 3. 启动 npm run api。
-4. 前端勾选 Django API 模式。
-5. 上传资料，检查 /api/ingest 是否调用 RAGFlow。
-6. 提问，检查 /api/ask 是否返回 RAGFlow answer 和 citations。
+4. 前端勾选 Django API 模式
+5. 上传资料，检查 /api/ingest 是否调用 RAGFlow
+6. 提问，检查 /api/ask 是否返回 RAGFlow answer 和 citations
 ```
 
 如果用户说“回答没有大模型味道”，执行：
 
 ```text
-1. 检查是否配置 RAGFlow 或 LLM 环境变量。
-2. 没配置时，说明当前是本地 mock/template。
-3. 配置 LLM_BASE_URL、LLM_API_KEY、LLM_MODEL。
-4. 重启 Django 后端。
-5. 再问答测试。
+1. 检查是否配置 RAGFlow 或 LLM 环境变量
+2. 没配置时，说明当前是本地 mock/template
+3. 配置 LLM_BASE_URL、LLM_API_KEY、LLM_MODEL
+4. 重启 Django 后端
+5. 再问答测试
 ```
 
 ## 13. 注意事项
 
-- 不要把 RAGFlow Key 写进前端。
-- 不要把 LLM Key 写进前端。
-- 不要恢复 Flask 文案。
-- 不要把 Git 根目录放回 `C:\PROJECT`。
-- 不要把上传资料后的功能继续写死成 TCP / DNS 示例。
-- 修改后必须测试。
-- 用户主要想要一个能演示完整链路的 Demo，不是只要后端接口。
+- 不要把 RAGFlow Key 写进前端
+- 不要把 LLM Key 写进前端
+- 不要恢复 Flask 文案
+- 不要把 Git 根目录放回 `C:\PROJECT`
+- 不要把上传资料后的功能继续写死成 TCP / DNS 示例
+- 修改后必须测试
+- 用户主要想要一个能演示完整链路的 Demo，不是只要后端接口
 
 ## 14. 当前状态总结
 
 ```text
-状态：本地 Demo 已经基本成型。
-主要完成：Django 后端、前后端通信、Markdown 上传、资料驱动问答/图谱/总结/练习/路线、RAGFlow 适配、LLM 适配。
-主要风险：最新改动还未提交推送；真实 RAGFlow 还需要用户提供配置后实测。
-下一步：先测试并推送当前改动，然后连接真实 RAGFlow 或 LLM。
-```
+状态：本地 Demo 已经基本成型
+主要完成：Django 后端、前后端通信、Markdown 上传、资料驱动问答/图谱/总结/练习/路线、RAGFlow 适配、LLM 适配
+主要风险：最新改动还未提交推送；真实 RAGFlow 还需要用户提供配置后实测
+下一步：先测试并推送当前改动，然后连接真实 RAGFlow 或 LLM
+
