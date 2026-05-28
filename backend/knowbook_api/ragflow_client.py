@@ -129,17 +129,28 @@ class RAGFlowClient:
             return reference.get("chunks") or reference.get("documents") or reference.get("data") or []
         return []
 
+    @staticmethod
+    def _extract_page(item):
+        page_num = item.get("page_num")
+        if isinstance(page_num, list) and page_num:
+            return int(page_num[0])
+        if isinstance(page_num, (int, float)):
+            return int(page_num)
+        page = item.get("page") or item.get("page_number")
+        if isinstance(page, list) and page:
+            return int(page[0])
+        if isinstance(page, (int, float)):
+            return int(page)
+        return 1
+
     def _to_citations(self, references):
         citations = []
         for index, item in enumerate(references or []):
             if not isinstance(item, dict):
                 continue
-            page = item.get("page") or item.get("page_num") or item.get("page_number") or 1
-            if isinstance(page, list):
-                page = page[0] if page else 1
             citations.append({
                 "source": item.get("source") or item.get("docnm_kwd") or item.get("document_name") or f"RAGFlow 文档 {index + 1}",
-                "page": page,
+                "page": self._extract_page(item),
                 "chunkIndex": item.get("chunkIndex") or item.get("chunk_id") or index + 1,
                 "score": item.get("score") or item.get("similarity") or item.get("vector_similarity") or 0,
                 "quote": (item.get("quote") or item.get("content") or item.get("text") or "")[:160],
@@ -155,7 +166,7 @@ class RAGFlowClient:
             retrieved.append({
                 "id": item.get("id") or item.get("chunk_id") or f"ragflow-chunk-{index + 1}",
                 "source": item.get("source") or item.get("docnm_kwd") or item.get("document_name") or f"RAGFlow 文档 {index + 1}",
-                "page": (item.get("page_num") or [item.get("page") or 1])[0] if isinstance(item.get("page_num"), list) else item.get("page") or 1,
+                "page": self._extract_page(item),
                 "chunkIndex": item.get("chunkIndex") or index + 1,
                 "text": text,
                 "score": item.get("score") or item.get("similarity") or 0,

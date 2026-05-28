@@ -1,4 +1,4 @@
-﻿export function createApiClient({ baseUrl = "http://127.0.0.1:5000", fetchImpl = fetch } = {}) {
+export function createApiClient({ baseUrl = "http://127.0.0.1:5000", fetchImpl = fetch } = {}) {
   const root = String(baseUrl).replace(/\/+$/, "");
 
   async function request(path, options = {}) {
@@ -36,6 +36,15 @@
     graph() {
       return request("/api/graph");
     },
+    graphStats() {
+      return request("/api/graph/stats");
+    },
+    graphNarrative() {
+      return request("/api/graph/narrative");
+    },
+    graphGaps() {
+      return request("/api/graph/gaps");
+    },
     summary() {
       return request("/api/summary");
     },
@@ -71,4 +80,3 @@
     }
   };
 }
-

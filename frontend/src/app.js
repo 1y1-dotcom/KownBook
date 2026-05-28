@@ -17,11 +17,13 @@
 import { createApiClient } from "./api-client.js";
 
 const state = {
-  
   documents: [],
   kb: buildKnowledgeBase(getDefaultDocuments()),
   graph: null,
   graphPath: null,
+  graphStats: null,
+  graphNarrative: null,
+  summary: null,
   quiz: [],
   targetExercises: [],
   nodeMastery: {},
@@ -240,9 +242,7 @@ function renderGraph() {
 }
 
 function renderTargetExercises() {
-  if (!state.targetExercises.length) {
-    state.targetExercises = generateTargetedExercises(state.kb, state.graph, state.graphPath, 3);
-  }
+  state.targetExercises = generateTargetedExercises(state.kb, state.graph, state.graphPath, 3);
   $("#targetPracticeForm").innerHTML = state.targetExercises
     .map((exercise, index) => `
       <article class="target-item">
@@ -263,7 +263,7 @@ function renderTargetExercises() {
 }
 
 function renderSummary() {
-  const summary = summarizeKnowledgeBase(state.kb);
+  const summary = state.summary || summarizeKnowledgeBase(state.kb);
   $("#summaryView").innerHTML = `
     <div class="summary-block">
       <h3>核心知识点</h3>
@@ -281,9 +281,7 @@ function renderSummary() {
 }
 
 function renderQuiz() {
-  if (!state.quiz.length) {
-    state.quiz = generateQuiz(state.kb, 5);
-  }
+  state.quiz = generateQuiz(state.kb, 5);
   $("#quizForm").innerHTML = state.quiz
     .map((item, index) => `
       <article class="quiz-item">
@@ -309,9 +307,9 @@ function renderQuiz() {
 
 function renderPlan() {
   const plan = generateStudyPlan(state.kb, {
-    goal: $("#goalInput").value,
-    days: $("#daysInput").value,
-    level: $("#levelInput").value
+    goal: $("#goalInput")?.value || "期末复习",
+    days: $("#daysInput")?.value || 5,
+    level: $("#levelInput")?.value || "基础一般"
   });
 
   $("#planView").innerHTML = plan
@@ -388,12 +386,15 @@ function refreshAll() {
   renderMetrics();
 }
 
-function applyKnowledgePayload({ knowledgeBase, graph }) {
+function applyKnowledgePayload({ knowledgeBase, graph, graphStats, graphNarrative }) {
   state.kb = knowledgeBase;
   state.graph = graph ?? extractKnowledgeGraph(state.kb, { graphMode: selectedGraphMode() });
   state.graphPath = highlightKnowledgePath(state.graph, state.lastAnswer, "RAG 为什么需要引用来源？");
+  state.graphStats = graphStats || null;
+  state.graphNarrative = graphNarrative || null;
   state.quiz = generateQuiz(state.kb, 5);
   state.targetExercises = generateTargetedExercises(state.kb, state.graph, state.graphPath, 3);
+  state.summary = summarizeKnowledgeBase(state.kb);
   state.nodeMastery = {};
   state.lastAnswer = null;
 }
@@ -418,6 +419,7 @@ async function rebuildKnowledgeBase(documents) {
       state.graphPath = highlightKnowledgePath(state.graph, state.lastAnswer, "RAG 为什么需要引用来源？");
       state.quiz = generateQuiz(state.kb, 5);
       state.targetExercises = generateTargetedExercises(state.kb, state.graph, state.graphPath, 3);
+      state.summary = summarizeKnowledgeBase(state.kb);
       state.nodeMastery = {};
       state.lastAnswer = null;
       setApiMessage(`Django API 不可用，已退回本地模拟：${error.message}`, "error");
@@ -428,6 +430,7 @@ async function rebuildKnowledgeBase(documents) {
     state.graphPath = highlightKnowledgePath(state.graph, state.lastAnswer, "RAG 为什么需要引用来源？");
     state.quiz = generateQuiz(state.kb, 5);
     state.targetExercises = generateTargetedExercises(state.kb, state.graph, state.graphPath, 3);
+    state.summary = summarizeKnowledgeBase(state.kb);
     state.nodeMastery = {};
     state.lastAnswer = null;
   }
@@ -570,6 +573,7 @@ function bindEvents() {
     state.graph = extractKnowledgeGraph(state.kb, { graphMode: selectedGraphMode() });
     state.graphPath = highlightKnowledgePath(state.graph, state.lastAnswer, $("#questionInput").value || "RAG 为什么需要引用来源？");
     state.targetExercises = generateTargetedExercises(state.kb, state.graph, state.graphPath, 3);
+    state.summary = summarizeKnowledgeBase(state.kb);
     renderGraph();
   });
 
@@ -577,10 +581,13 @@ function bindEvents() {
     $("#graphJson").classList.toggle("visible");
   });
 
-  $("#summaryBtn").addEventListener("click", renderSummary);
+  $("#summaryBtn").addEventListener("click", () => {
+    state.summary = summarizeKnowledgeBase(state.kb);
+    renderSummary();
+  });
 
   $("#quizBtn").addEventListener("click", () => {
-    state.quiz = generateQuiz(state.kb, 5);
+    state.targetExercises = generateTargetedExercises(state.kb, state.graph, state.graphPath, 3);
     renderQuiz();
     $("#quizResult").innerHTML = "";
   });

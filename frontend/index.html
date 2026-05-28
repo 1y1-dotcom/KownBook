@@ -1059,6 +1059,15 @@ function buildGraphFromDocuments(){
     const scenario=allContentText().toLowerCase().includes('二维')||allContentText().toLowerCase().includes('rmq')?'二维 RMQ 问题':'静态区间查询';
     nodes=[mkNode(scenario,'scenario'),mkNode('静态预处理 + 常数时间查询','thinking_model'),mkNode('ST表','solution'),mkNode('二维前缀和','solution'),mkNode('线段树','solution'),mkNode('稀疏表预处理','implementation'),mkNode('二维累积和矩阵','implementation'),mkNode('复杂度与适用边界','complexity_boundary')];
     links=[mkLink(scenario,'静态预处理 + 常数时间查询','applies_to','适用'),mkLink('静态预处理 + 常数时间查询','ST表','solves','求解'),mkLink('静态预处理 + 常数时间查询','二维前缀和','solves','求解'),mkLink('ST表','稀疏表预处理','implements','实现方式'),mkLink('二维前缀和','二维累积和矩阵','implements','实现方式'),mkLink('ST表','二维前缀和','alternative','替代方案'),mkLink('线段树','复杂度与适用边界','optimized_by','更新友好')];
+    const dynamicKeywords=extractDocKeywords(8);
+    const existingNames=new Set(nodes.map(n=>n.name));
+    dynamicKeywords.forEach(keyword=>{
+      if(!existingNames.has(keyword)&&keyword.length>1){
+        existingNames.add(keyword);
+        nodes.push(mkNode(keyword,'scenario'));
+        links.push(mkLink(scenario,keyword,'applies_to','相关'));
+      }
+    });
   }
   return withLearningRoute({
     engine:'KnowBook local template-driven GraphRAG JSON',
@@ -1594,14 +1603,15 @@ function buildSummaryFromDocuments(){
 }
 
 function buildQuizFromDocuments(){
-  const keywords=extractDocKeywords(5);
-  const snippets=sentenceSnippets(5);
-  return keywords.map((keyword,index)=>({
+  const keywords=extractDocKeywords(8);
+  const shuffled=keywords.sort(()=>Math.random()-.5).slice(0,5);
+  const snippets=sentenceSnippets(8);
+  return shuffled.map((keyword,index)=>({
     q:`根据上传资料，"${keyword}" 主要和哪段内容相关？`,
     opts:[
       snippets[index%Math.max(1,snippets.length)]||keyword,
-      '与当前上传资料无关',
-      '只表示页面按钮名称',
+      snippets[(index+1)%Math.max(1,snippets.length)]||'与当前上传资料无关',
+      snippets[(index+2)%Math.max(1,snippets.length)]||'只表示页面按钮名称',
       '无法从资料中判断'
     ],
     ans:0
@@ -1654,14 +1664,20 @@ function renderQuizData(questions){
   form.appendChild(sb);
 }
 
-function buildStudyPlanFromDocuments(days,goal){
+function buildStudyPlanFromDocuments(days,goal,level){
   const keywords=extractDocKeywords(Math.max(days,5));
+  const levelTasks={
+    '零基础':  ['逐字阅读资料原文，标记不理解的概念','用自己的话复述每个概念的含义','完成 1 道基础概念题并核对答案'],
+    '基础一般':['阅读并标注核心段落，提取关键术语','完成 2 道围绕关键概念的简答题','总结一条可复述的引用来源'],
+    '基础较好':['快速扫读资料，聚焦易混淆概念对比','完成 2 道综合应用题并写出推理过程','自主出 1 道题并给出参考答案']
+  };
+  const tasks=levelTasks[level]||levelTasks['基础一般'];
   return Array.from({length:days},(_,index)=>({
-    title:`Day ${index+1} · ${goal}`,
+    title:`Day ${index+1} · ${goal} (${level||'基础一般'})`,
     tasks:[
-      `复习 ${keywords[index%Math.max(1,keywords.length)]||'上传资料核心概念'}`,
-      '用资料问答验证理解',
-      '完成针对性练习并记录薄弱点'
+      tasks[0].replace(/\{topic\}/g,keywords[index%Math.max(1,keywords.length)]||'上传资料核心概念'),
+      tasks[1].replace(/\{topic\}/g,keywords[index%Math.max(1,keywords.length)]||'上传资料核心概念'),
+      tasks[2].replace(/\{topic\}/g,keywords[index%Math.max(1,keywords.length)]||'上传资料核心概念')
     ]
   }));
 }
@@ -1824,6 +1840,7 @@ document.getElementById('clearBtn').addEventListener('click',()=>{
 let chartInst=null;
 document.getElementById('graphBtn').addEventListener('click',()=>{
   if(!kbBuilt){showNotification('请先建立知识库 ♡','warn');return;}
+  currentGraphData=null;
   renderGraphData(activeGraphData());
 });
 
@@ -1890,9 +1907,11 @@ ${related.length?related.map(item=>`- ${item}`).join('\n'):'- 暂无关联节点
 }
 
 function localDemoAnswer(question){
-  const snippets=relevantSnippets(question,2);
+  const snippets=relevantSnippets(question,4);
   if(!snippets.length)return '当前上传资料中没有找到可用于回答的片段。请补充资料或开启 Django API 接入大模型。';
-  return `根据当前上传资料，${snippets.join(' ')}\n\n这是本地检索回答；开启 Django API 并配置 LLM/RAGFlow 后，会由后端大模型基于这些片段生成更自然的答案。`;
+  const keywords=extractDocKeywords(6);
+  const quoted=snippets.map((s,i)=>`> ${s}`).join('\n\n');
+  return `根据上传资料中的相关内容，以下是从检索片段中提取的信息：\n\n${quoted}\n\n**涉及关键概念**：${keywords.slice(0,4).join('、')}\n**检索片段数**：${snippets.length} 个\n\n> 💡 提示：这是本地资料检索回答。开启 Django API 模式并配置 LLM 后，将获得基于大模型的深度分析。`;
 }
 
 document.getElementById('questionForm').addEventListener('submit',async e=>{
@@ -1949,7 +1968,10 @@ document.getElementById('summaryBtn').addEventListener('click',async ()=>{
       setApiState(`获取后端总结失败：${error.message}`,'error');
     }
   }
-  renderSummaryData(currentAiPayload?.summary, currentAiPayload?.summaryMd);
+  currentAiPayload=null;
+  const html=buildSummaryFromDocuments();
+  document.getElementById('summaryView').innerHTML=html;
+  if(window.renderMathInElement)window.renderMathInElement(document.getElementById('summaryView'));
 });
 
 /* ── QUIZ ── */
@@ -1976,7 +1998,8 @@ document.getElementById('planBtn').addEventListener('click',()=>{
   if(!kbBuilt){showNotification('请先建立知识库 ♡','warn');return;}
   const days=+document.getElementById('daysInput').value||5;
   const goal=document.getElementById('goalInput').value||'期末复习';
-  const plan=buildStudyPlanFromDocuments(days,goal);
+  const level=document.getElementById('levelInput').value||'基础一般';
+  const plan=buildStudyPlanFromDocuments(days,goal,level);
   const view=document.getElementById('planView');view.innerHTML='';
   plan.forEach(day=>{
     const card=document.createElement('div');card.className='plan-day';

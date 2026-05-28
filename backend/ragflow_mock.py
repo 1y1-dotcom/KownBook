@@ -2,6 +2,12 @@
 import re
 from collections import Counter
 
+try:
+    import jieba as _jieba
+    _HAS_JIEBA = True
+except ImportError:
+    _HAS_JIEBA = False
+
 
 DEFAULT_TEXT = """
 CoursePilot AI 是一个面向学生的 AI 资料学习系统。用户上传课程资料后，系统会解析文件、切分文本、建立知识库，并基于资料进行问答。
@@ -31,11 +37,15 @@ def normalize_text(text):
 def tokenize(text):
     text = normalize_text(text).lower()
     latin = re.findall(r"[a-z0-9]+", text)
-    chinese_phrases = re.findall(r"[\u4e00-\u9fa5]{2,}", text)
-    chinese_pairs = []
-    for phrase in chinese_phrases:
-        chinese_pairs.extend(phrase[index:index + 2] for index in range(max(0, len(phrase) - 1)))
-    return [term for term in [*latin, *chinese_phrases, *chinese_pairs] if len(term) > 1 and term not in STOP_WORDS]
+    if _HAS_JIEBA:
+        chinese_words = [word.strip() for word in _jieba.cut(text) if re.search(r"[\u4e00-\u9fa5]", word) and len(word.strip()) > 1]
+    else:
+        chinese_phrases = re.findall(r"[\u4e00-\u9fa5]{2,}", text)
+        chinese_words = []
+        for phrase in chinese_phrases:
+            chinese_words.extend(phrase[index:index + 2] for index in range(max(0, len(phrase) - 1)))
+        chinese_words = [*chinese_phrases, *chinese_words]
+    return [term for term in [*latin, *chinese_words] if len(term) > 1 and term not in STOP_WORDS]
 
 
 def clamp(value, minimum, maximum):
@@ -71,6 +81,11 @@ def chunk_text(text, chunk_size=None, overlap=None):
         if len(current + sentence) > chunk_size and current:
             chunks.append(current.strip())
             current = current[max(0, len(current) - overlap):].strip() if overlap else ""
+        if not current and len(sentence) > chunk_size:
+            step = max(1, chunk_size - (overlap or 0))
+            for i in range(0, len(sentence), step):
+                chunks.append(sentence[i:i + chunk_size].strip())
+            continue
         current = f"{current} {sentence}".strip()
     if current:
         chunks.append(current)
@@ -170,12 +185,20 @@ def build_semantic_knowledge_base(documents=None, semantic_chunks=None, chunk_op
 
 def retrieve_chunks(kb, question, top_k=4):
     query_terms = tokenize(question)
+    total_chunks = len(kb["chunks"])
+    df = {}
+    for term in set(query_terms):
+        df[term] = sum(1 for chunk in kb["chunks"] if chunk["termFrequency"].get(term, 0) > 0)
     scored = []
     for chunk in kb["chunks"]:
-        matched = [term for term in query_terms if chunk["termFrequency"].get(term, 0) > 0]
+        matched = []
         score = 0
-        for term in matched:
-            score += 1 + math.log(1 + chunk["termFrequency"][term])
+        for term in query_terms:
+            tf = chunk["termFrequency"].get(term, 0)
+            if tf > 0:
+                matched.append(term)
+                idf = math.log(total_chunks / (1 + df.get(term, 0)))
+                score += idf * (1 + math.log(1 + tf))
         coverage = len(matched) / max(1, len(query_terms))
         final_score = round(coverage * 0.75 + score / max(1, len(chunk["tokens"])) * 3, 4)
         if final_score > 0:
@@ -190,20 +213,30 @@ def retrieve_chunks(kb, question, top_k=4):
 def answer_question(kb, question):
     retrieved = retrieve_chunks(kb, question)
     if not retrieved or retrieved[0]["score"] < 0.12:
-        return {"answer": "资料中没有明确提到。", "citations": [], "retrieved": retrieved}
+        return {"answer": "资料中没有明确提到。建议先上传或粘贴包含该知识点的资料，再重新提问。", "citations": [], "retrieved": retrieved}
     citations = [
         {
             "source": chunk["source"],
             "page": chunk["page"],
             "chunkIndex": chunk["chunkIndex"],
             "score": chunk["score"],
-            "quote": chunk["text"][:100],
+            "quote": chunk["text"][:200],
         }
         for chunk in retrieved[:3]
     ]
-    evidence = " ".join(chunk["text"][:120] for chunk in retrieved[:2])
+    top = retrieved[0]
+    evidence = top["text"][:400]
+    key_terms = ", ".join(top.get("matchedTerms", [])[:5] or tokenize(evidence)[:5])
+    answer = (
+        f"根据上传资料，以下是基于检索片段的分析：\n\n"
+        f"> {evidence.strip()}\n\n"
+        f"**关键概念**：{key_terms}\n"
+        f"**置信度**：{round(top['score'] * 100)}%\n"
+        f"**来源**：{top['source']}（第 {top['chunkIndex']} 段）\n\n"
+        f"> 提示：上述回答基于本地资料检索生成。配置 LLM API 后可获得更深入的分析。"
+    )
     return {
-        "answer": f"根据资料，{evidence} 因此回答应围绕检索片段展开，并保留引用来源。",
+        "answer": answer,
         "citations": citations,
         "retrieved": retrieved,
     }
@@ -237,9 +270,41 @@ GRAPH_TEMPLATES = {
         "path_skeleton": "入口组件 -> 数据访问 -> 服务/API -> 存储/样式/运行环境",
         "entity_types": ["框架组件", "数据库访问", "API 接口", "样式系统"],
     },
+    "machine_learning": {
+        "label": "机器学习知识图谱",
+        "node_types": ["problem", "model_architecture", "training_method", "evaluation", "optimization", "application"],
+        "relation_types": ["solves", "trained_with", "evaluated_by", "optimized_by", "applied_to", "compared_with", "depends_on"],
+        "default_relation": "solves",
+        "depth_profile": ["problem", "model_architecture", "training_method", "evaluation", "optimization", "application"],
+        "path_skeleton": "问题定义 -> 模型架构 -> 训练方法 -> 评估指标 -> 优化策略 -> 应用场景",
+        "entity_types": ["问题类型", "模型名称", "训练算法", "评估指标", "优化器"],
+    },
 }
 
 GRAPH_MODE_ALIASES = {**{mode: mode for mode in GRAPH_TEMPLATES}, "auto": "auto"}
+
+GRAPH_MODE_PATTERNS = {
+    "algorithm_problem_solution": {
+        "strong": [(r"\b复杂度\b", 3), (r"\bst表\b", 3), (r"\b线段树\b", 3), (r"\brmq\b", 3), (r"\b前缀和\b", 2)],
+        "medium": [(r"稀疏表", 2), (r"树状数组", 2), (r"静态区间", 2), (r"二分查找", 2), (r"动态规划", 2), (r"贪心", 2)],
+        "weak": [(r"算法", 1), (r"数据结构", 1), (r"时间复杂度", 1)],
+    },
+    "systems_layered": {
+        "strong": [(r"\bmmu\b", 3), (r"\b虚拟内存\b", 3), (r"\b缺页", 3), (r"\b页表\b", 3), (r"\bcsapp\b", 3)],
+        "medium": [(r"指针", 2), (r"内核", 2), (r"操作系统", 2), (r"地址翻译", 2), (r"缓存", 2), (r"中断", 2)],
+        "weak": [(r"操作系统", 1), (r"硬件", 1), (r"内存", 1)],
+    },
+    "fullstack_component_dependency": {
+        "strong": [(r"next\.js", 3), (r"server component", 3), (r"prisma", 3), (r"tailwind", 3), (r"react", 2)],
+        "medium": [(r"route handler", 2), (r"api", 2), (r"database", 2), (r"supabase", 2), (r"vercel", 2)],
+        "weak": [(r"全栈", 1), (r"前端", 1), (r"后端", 1), (r"部署", 1)],
+    },
+    "machine_learning": {
+        "strong": [(r"神经网络", 3), (r"深度学习", 3), (r"transformer", 3), (r"\bgpt\b", 3), (r"梯度下降", 3)],
+        "medium": [(r"损失函数", 2), (r"反向传播", 2), (r"卷积", 2), (r"\brnn\b", 2), (r"注意力", 2), (r"过拟合", 2)],
+        "weak": [(r"机器学习", 1), (r"模型", 1), (r"训练", 1), (r"数据", 1)],
+    },
+}
 
 
 def slugify_graph_name(name):
@@ -256,8 +321,14 @@ def graph_template(mode):
     return GRAPH_TEMPLATES.get(mode, GRAPH_TEMPLATES["algorithm_problem_solution"])
 
 
-def _mode_score(patterns, text):
-    return sum(1 for pattern in patterns if re.search(pattern, text, flags=re.IGNORECASE))
+def _mode_score_weighted(mode_key, text):
+    patterns = GRAPH_MODE_PATTERNS.get(mode_key, {})
+    total = 0
+    for weight, group in [(3, patterns.get("strong", [])), (2, patterns.get("medium", [])), (1, patterns.get("weak", []))]:
+        for pat, w in group:
+            if re.search(pat, text, flags=re.IGNORECASE):
+                total += weight * w
+    return total
 
 
 def detect_graph_mode(kb, requested_mode="auto"):
@@ -268,33 +339,46 @@ def detect_graph_mode(kb, requested_mode="auto"):
             "label": graph_template(requested)["label"],
             "strategy": "manual_override",
             "scores": {},
+            "confidence": 1.0,
             "reason": f"Forced to {requested}.",
         }
 
     text = graph_text_blob(kb)
-    scores = {
-        "algorithm_problem_solution": _mode_score(
-            [r"\brmq\b", r"st表", r"稀疏表", r"前缀和", r"静态区间", r"线段树", r"树状数组", r"算法", r"复杂度"],
-            text,
-        ),
-        "systems_layered": _mode_score(
-            [r"csapp", r"指针", r"虚拟内存", r"\bmmu\b", r"页表", r"缺页", r"内核", r"操作系统", r"地址翻译"],
-            text,
-        ),
-        "fullstack_component_dependency": _mode_score(
-            [r"next\.js", r"server component", r"prisma", r"tailwind", r"route handler", r"api", r"react", r"database", r"supabase"],
-            text,
-        ),
-    }
-    mode = max(scores, key=lambda item: (scores[item], item))
-    if scores[mode] == 0:
+    scores = {}
+    total_score = 0
+    for mode_key in GRAPH_MODE_PATTERNS:
+        s = _mode_score_weighted(mode_key, text)
+        scores[mode_key] = s
+        total_score += s
+
+    if not scores:
         mode = "algorithm_problem_solution"
+        return {
+            "mode": mode, "label": graph_template(mode)["label"],
+            "strategy": "auto_detected", "scores": scores, "confidence": 0.0,
+            "reason": "No pattern matched; fallback to algorithm mode.",
+        }
+
+    mode = max(scores, key=lambda item: scores[item])
+    top_score = scores[mode]
+    second_score = sorted(scores.values(), reverse=True)[1] if len(scores) > 1 else 0
+    confidence = round(top_score / max(1, total_score), 3) if total_score else 0.0
+    margin = round(top_score / max(1, second_score), 2) if second_score else 99.0
+
+    if top_score == 0:
+        mode = "algorithm_problem_solution"
+        confidence = 0.0
+
     return {
         "mode": mode,
         "label": graph_template(mode)["label"],
         "strategy": "auto_detected",
         "scores": scores,
-        "reason": f"Detected from material keywords with top score {scores.get(mode, 0)}.",
+        "confidence": confidence,
+        "margin": margin,
+        "reason": (
+            f"Detected {mode} (score={top_score}, confidence={confidence}, margin={margin}x)."
+        ),
     }
 
 
@@ -440,13 +524,21 @@ def _learning_route_for_algorithm(graph):
     solutions = [node for node in graph.get("nodes", []) if node.get("type") == "solution"]
     implementations = [node for node in graph.get("nodes", []) if node.get("type") == "implementation"]
     complexity = _find_node(graph, preferred_names=["复杂度与适用边界"], preferred_types=["complexity_boundary"])
-    preferred_solution_names = ["ST表", "二维前缀和", "线段树"]
+
+    preferred_names = ["ST表", "二维前缀和", "线段树"]
     ordered_solutions = []
-    for name in preferred_solution_names:
+    for name in preferred_names:
         for node in solutions:
             if node.get("name") == name and node not in ordered_solutions:
                 ordered_solutions.append(node)
-    ordered_solutions.extend(node for node in solutions if node not in ordered_solutions)
+    for node in solutions:
+        if node not in ordered_solutions:
+            ordered_solutions.append(node)
+
+    if not ordered_solutions:
+        other_nodes = [node for node in graph.get("nodes", [])
+                       if node.get("type") in ("solution", "thinking_model", "implementation")]
+        ordered_solutions = other_nodes[:3]
     primary_solution = ordered_solutions[0] if ordered_solutions else None
     linked_implementation = None
     if primary_solution:
@@ -742,6 +834,32 @@ def augment_graph_for_learning_route(graph, kb, context_coverage=None, context_b
     }
 
 
+def _extract_concepts_from_kb(kb, limit=8):
+    all_terms = Counter()
+    for chunk in kb.get("chunks", []):
+        all_terms.update(chunk.get("tokens", []))
+    stop_filtered = [
+        (term, count) for term, count in all_terms.most_common(50)
+        if len(term) > 1 and term not in STOP_WORDS
+    ]
+    return [
+        {"name": term, "frequency": count}
+        for term, count in stop_filtered[:limit]
+    ]
+
+
+def _categorize_concept(name, kb):
+    text = graph_text_blob(kb)
+    if re.search(rf"\b{re.escape(name)}\b", text, flags=re.IGNORECASE):
+        if re.search(r"(算法|复杂度|数据结构|排序|查找|图|树|搜索)", text):
+            return "scenario"
+        if re.search(r"(实现|代码|编程|语言|函数|类)", text):
+            return "implementation"
+        if re.search(r"(优化|改进|对比|替代)", text):
+            return "solution"
+    return "thinking_model"
+
+
 def _algorithm_graph(kb):
     text = graph_text_blob(kb)
     nodes = [
@@ -822,6 +940,20 @@ def _algorithm_graph(kb):
             summary="Capture query/update tradeoffs between competing solutions.",
         )
     )
+    concepts = _extract_concepts_from_kb(kb, 6)
+    for concept in concepts:
+        cname = concept["name"]
+        if cname not in {node["name"] for node in nodes}:
+            ctype = _categorize_concept(cname, kb)
+            nodes.append(
+                make_graph_node(
+                    kb,
+                    cname,
+                    ctype,
+                    aliases=[cname],
+                    summary=f"{cname} 是资料中出现 {concept['frequency']} 次的关键概念。",
+                )
+            )
     nodes = unique_graph_nodes(nodes)
 
     links = [
@@ -894,6 +1026,34 @@ def _fullstack_graph(kb):
     return links, nodes
 
 
+def _ml_graph(kb):
+    text = graph_text_blob(kb)
+    concepts = _extract_concepts_from_kb(kb, 10)
+    nodes = [
+        make_graph_node(kb, "问题定义", "problem", aliases=["问题", "场景", "需求"],
+                        summary="明确机器学习要解决什么问题。"),
+        make_graph_node(kb, "模型选择", "model_architecture", aliases=["模型", "架构", "网络"],
+                        summary="根据问题选择合适的模型架构。"),
+    ]
+    seen_names = {node["name"] for node in nodes}
+    for concept in concepts:
+        cname = concept["name"]
+        if cname in seen_names:
+            continue
+        seen_names.add(cname)
+        nodes.append(make_graph_node(kb, cname, "application",
+                      aliases=[cname],
+                      summary=f"{cname} 是资料中出现 {concept['frequency']} 次的关键概念。"))
+    nodes = unique_graph_nodes(nodes)
+    links = unique_graph_links([
+        make_graph_link("问题定义", "模型选择", "solves", "定义问题"),
+    ] + [
+        make_graph_link("模型选择", concept["name"], "applied_to", "应用")
+        for concept in concepts[:4]
+    ])
+    return links, nodes
+
+
 def extract_graph(kb, graph_mode="auto"):
     detection = detect_graph_mode(kb, graph_mode)
     mode = detection["mode"]
@@ -902,6 +1062,8 @@ def extract_graph(kb, graph_mode="auto"):
         links, nodes = _systems_graph(kb)
     elif mode == "fullstack_component_dependency":
         links, nodes = _fullstack_graph(kb)
+    elif mode == "machine_learning":
+        links, nodes = _ml_graph(kb)
     else:
         links, nodes = _algorithm_graph(kb)
     graph = {
@@ -927,15 +1089,124 @@ def extract_graph(kb, graph_mode="auto"):
 
 
 def highlight_path(graph, answer, question):
-    evidence = f"{question}\n{answer.get('answer', '')}\n" + "\n".join(chunk["text"] for chunk in answer.get("retrieved", []))
+    evidence = f"{question}\n{answer.get('answer', '')}\n" + "\n".join(chunk.get("text", "") for chunk in answer.get("retrieved", []))
     terms = set(tokenize(evidence))
-    node_ids = [node["id"] for node in graph["nodes"] if node["name"] in terms or node["name"] in evidence][:8]
+    node_ids = [
+        node["id"] for node in graph["nodes"]
+        if node["name"] in terms or any(keyword in terms for keyword in (node.get("keywords") or []))
+    ][:8]
     return {
         "focusNodeId": node_ids[0] if node_ids else (graph["nodes"][0]["id"] if graph["nodes"] else ""),
         "nodeIds": node_ids,
         "linkIds": [link["id"] for link in graph["links"] if link["source"] in node_ids and link["target"] in node_ids],
         "explanation": f"已高亮 {len(node_ids)} 个与当前问答相关的知识节点。",
     }
+
+
+def graph_stats(graph):
+    nodes = graph.get("nodes", [])
+    links = graph.get("links", [])
+    total_nodes = len(nodes)
+    total_links = len(links)
+    density = round((2 * total_links) / max(1, total_nodes * (total_nodes - 1)), 4)
+    node_types = {}
+    for node in nodes:
+        t = node.get("type", "unknown")
+        node_types[t] = node_types.get(t, 0) + 1
+    avg_degree = round((2 * total_links) / max(1, total_nodes), 2)
+    max_symbol_size = max((node.get("symbolSize", 0) for node in nodes), default=0)
+    return {
+        "totalNodes": total_nodes,
+        "totalLinks": total_links,
+        "density": density,
+        "averageDegree": avg_degree,
+        "nodeTypeDistribution": node_types,
+        "maxNodeSize": max_symbol_size,
+        "mode": graph.get("mode"),
+        "modeLabel": graph.get("modeLabel"),
+    }
+
+
+def identify_key_concepts(graph, top_n=5):
+    nodes = graph.get("nodes", [])
+    links = graph.get("links", [])
+    total_links = len(links)
+    total_nodes = len(nodes)
+    degree = {}
+    for link in links:
+        s, t = link.get("source"), link.get("target")
+        degree[s] = degree.get(s, 0) + 1
+        degree[t] = degree.get(t, 0) + 1
+    ranked = sorted(degree.items(), key=lambda x: x[1], reverse=True)
+    node_map = {node["id"]: node for node in nodes}
+    return [
+        {
+            "nodeId": node_id,
+            "name": node_map.get(node_id, {}).get("name", node_id),
+            "type": node_map.get(node_id, {}).get("type", ""),
+            "degree": deg,
+            "isHub": deg >= max(3, total_links // max(1, total_nodes)),
+        }
+        for node_id, deg in ranked[:top_n]
+    ]
+
+
+def detect_knowledge_gaps(graph, mastery_threshold=0.6):
+    nodes = graph.get("nodes", [])
+    links = graph.get("links", [])
+    node_map = {node["id"]: node for node in nodes}
+    weak_nodes = [node for node in nodes if node.get("mastery", 1.0) < mastery_threshold]
+    gaps = []
+    for node in weak_nodes:
+        prerequisites = [
+            link.get("source") for link in links
+            if link.get("target") == node["id"] and link.get("type") in ("depends_on", "applies_to", "implements")
+        ]
+        gap = {
+            "nodeId": node["id"],
+            "name": node.get("name", ""),
+            "mastery": node.get("mastery", 0),
+            "missingPrerequisites": [
+                {
+                    "nodeId": pid,
+                    "name": node_map.get(pid, {}).get("name", pid),
+                    "mastery": node_map.get(pid, {}).get("mastery", 1.0),
+                }
+                for pid in prerequisites
+                if node_map.get(pid, {}).get("mastery", 1.0) < mastery_threshold
+            ],
+        }
+        gaps.append(gap)
+    return {
+        "totalNodes": len(nodes),
+        "weakNodes": len(weak_nodes),
+        "weakRate": round(len(weak_nodes) / max(1, len(nodes)), 2),
+        "gaps": gaps,
+    }
+
+
+def generate_graph_narrative(graph):
+    mode = graph.get("modeLabel") or graph.get("mode") or "知识"
+    stats = graph_stats(graph)
+    key_concepts = identify_key_concepts(graph, 3)
+    gap_report = detect_knowledge_gaps(graph)
+    parts = [
+        f"## {mode}概览",
+        f"图谱包含 {stats['totalNodes']} 个知识点，{stats['totalLinks']} 条关系连线。",
+        f"平均关联度为 {stats['averageDegree']}，图谱密度为 {stats['density']}。",
+    ]
+    if key_concepts:
+        parts.append("核心枢纽节点：")
+        for kc in key_concepts:
+            parts.append(f"- **{kc['name']}**（{kc['type']}）：关联度 {kc['degree']}{' 🔗 枢纽节点' if kc['isHub'] else ''}")
+    parts.append(f"学习路线骨架：{graph.get('metadata', {}).get('pathSkeleton', '未设定')}")
+    if graph.get("progressionSummary"):
+        parts.append(f"路线概览：{graph['progressionSummary']}")
+    if gap_report["weakNodes"]:
+        parts.append(f"⚠️ 存在 {gap_report['weakNodes']} 个薄弱节点（掌握度 < 60%），建议优先补强。")
+    else:
+        parts.append("✅ 当前无薄弱节点，知识结构健康。")
+    return "\n\n".join(parts)
 
 
 def generate_exercises(graph, path, count=3):

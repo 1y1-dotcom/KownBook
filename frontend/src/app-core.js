@@ -109,6 +109,13 @@ export function chunkText(text, options = {}) {
       chunks.push(current.trim());
       current = overlap ? current.slice(Math.max(0, current.length - overlap)).trim() : "";
     }
+    if (!current && sentence.length > chunkSize) {
+      const step = Math.max(1, chunkSize - (overlap || 0));
+      for (let i = 0; i < sentence.length; i += step) {
+        chunks.push(sentence.slice(i, i + chunkSize).trim());
+      }
+      continue;
+    }
     current = `${current}${current ? " " : ""}${sentence}`;
   }
 
@@ -223,10 +230,17 @@ export function answerQuestion(kb, question, options = {}) {
   const highConfidence = retrieved[0]?.score >= 0.12;
 
   if (!highConfidence) {
+    const allChunks = (kb?.chunks ?? []).slice(0, 3);
     return {
-      answer: "资料中没有明确提到。建议先上传或粘贴包含该知识点的资料，再重新提问。",
-      citations: [],
-      retrieved,
+      answer: "资料中没有明确提到这个问题。建议先上传或粘贴包含该知识点的资料，再重新提问。",
+      citations: allChunks.map((chunk) => ({
+        source: chunk.source,
+        page: chunk.page,
+        chunkIndex: chunk.chunkIndex,
+        score: 0,
+        quote: firstSentence(chunk.text)
+      })),
+      retrieved: allChunks,
       latencyMs: Math.round(performanceNow() - started)
     };
   }
@@ -236,35 +250,54 @@ export function answerQuestion(kb, question, options = {}) {
     page: chunk.page,
     chunkIndex: chunk.chunkIndex,
     score: chunk.score,
-    quote: firstSentence(chunk.text)
+    quote: chunk.text.slice(0, 200)
   }));
 
-  const evidence = retrieved
-    .slice(0, 2)
-    .map((chunk) => firstSentence(chunk.text))
-    .join(" ");
+  const mainChunk = retrieved[0];
+  const topEvidence = retrieved.slice(0, 2).map((chunk) => chunk.text.slice(0, 300));
+  const answerBody = buildSmartAnswer(question, topEvidence, mainChunk);
 
   return {
-    answer: `根据资料，${evidence} 结合这些片段，可以判断：${makeDirectConclusion(question, evidence)}`,
+    answer: answerBody,
     citations,
     retrieved,
     latencyMs: Math.round(performanceNow() - started)
   };
 }
 
-function makeDirectConclusion(question, evidence) {
-  if (/tcp|握手|三次/.test(question.toLowerCase())) {
-    return "TCP 三次握手的重点不是“多发一次包”，而是确认双方收发能力与初始序列号同步，从而降低连接状态不一致的风险。";
-  }
-  if (/rag|检索|引用/.test(question.toLowerCase())) {
-    return "RAG 的价值在于先找资料、再生成回答，并把引用片段暴露给用户检查可信度。";
-  }
-  if (/udp|可靠/.test(question.toLowerCase())) {
-    return "UDP 更轻量但不保证可靠到达，TCP 更适合需要可靠传输的场景。";
-  }
-  return evidence.length > 18
-    ? "回答应严格围绕检索到的资料片段展开，并保留引用来源方便复核。"
-    : "当前资料能提供部分线索，但建议补充更完整的上下文。";
+function buildSmartAnswer(question, evidenceTexts, bestChunk) {
+  const evidence = evidenceTexts.join("\n");
+  const combined = `${question}\n${evidence}`.toLowerCase();
+  const keywords = [...new Set(tokenize(combined).filter((t) => t.length > 1))].slice(0, 12);
+
+  const sentences = evidenceTexts.flatMap((text) =>
+    splitBySentences(text).filter((s) => s.length > 6)
+  );
+
+  const relevant = sentences
+    .filter((s) => keywords.some((kw) => s.toLowerCase().includes(kw)))
+    .slice(0, 4);
+
+  const quoteText = relevant.length
+    ? relevant.map((s) => `> ${s}`).join("\n\n")
+    : bestChunk.text.slice(0, 300);
+
+  const keyTerms = bestChunk.matchedTerms?.length
+    ? bestChunk.matchedTerms.slice(0, 5).join("、")
+    : keywords.slice(0, 5).join("、");
+
+  return [
+    `根据上传资料中的相关内容，以下是基于检索片段的回答：`,
+    ``,
+    quoteText,
+    ``,
+    `**关键概念**：${keyTerms}`,
+    ``,
+    `**置信度**：${Math.round(bestChunk.score * 100)}%`,
+    `**来源**：${bestChunk.source}（第 ${bestChunk.chunkIndex} 段）`,
+    ``,
+    `> 💡 提示：上述回答基于本地资料检索生成。如需更深入的分析，可以配置 LLM API 后切换到 API 模式。`
+  ].join("\n");
 }
 
 export function summarizeKnowledgeBase(kb) {
@@ -324,7 +357,7 @@ export function gradeQuiz(quiz, answers) {
     const answerTerms = new Set(tokenize(answer));
     const matched = expectedTerms.filter((term) => answerTerms.has(term));
     const ratio = expectedTerms.length ? matched.length / expectedTerms.length : 0;
-    const correct = ratio >= 0.25 || answer.length >= 16;
+    const correct = ratio >= 0.25;
     return {
       id: item.id,
       correct,
@@ -529,73 +562,6 @@ export function extractKnowledgeGraph(kb, options = {}) {
       makeLink("线段树", "复杂度与适用边界", "optimized_by", "更新友好")
     ]
   };
-  const summary = summarizeKnowledgeBase(kb);
-  const seedTerms = new Set([
-    ...summary.keyPoints,
-    ...uniqueTermsFromText((kb?.chunks ?? []).map((chunk) => chunk.text).join("\n"), 18)
-  ]);
-
-  const categories = ["核心概念", "RAG 流程", "课程概念", "学习行为"].map((name) => ({ name }));
-  const nodes = [...seedTerms].slice(0, 18).map((term) => {
-    const categoryName = inferCategory(term);
-    const chunkHits = (kb?.chunks ?? []).filter((chunk) => chunk.tokens.includes(term));
-    return {
-      id: slugifyConcept(term),
-      name: term,
-      category: categoryName,
-      symbolSize: Math.min(62, 28 + chunkHits.length * 8),
-      value: Math.max(1, chunkHits.length),
-      weak: false,
-      mastery: 0.82,
-      sources: chunkHits.slice(0, 3).map((chunk) => ({
-        source: chunk.source,
-        chunkIndex: chunk.chunkIndex,
-        page: chunk.page
-      }))
-    };
-  });
-
-  const links = [];
-  for (const chunk of kb?.chunks ?? []) {
-    const chunkNodeIds = nodes
-      .filter((node) => chunk.tokens.includes(node.name))
-      .map((node) => node.id)
-      .slice(0, 5);
-
-    for (let index = 0; index < chunkNodeIds.length - 1; index += 1) {
-      const source = chunkNodeIds[index];
-      const target = chunkNodeIds[index + 1];
-      if (source !== target && !links.some((link) => link.source === source && link.target === target)) {
-        links.push({
-          id: `edge-${source}-${target}`,
-          source,
-          target,
-          value: "相关",
-          sourceChunkId: chunk.id,
-          lineStyle: { width: 1.8 }
-        });
-      }
-    }
-  }
-
-  if (nodes.length > 1 && links.length < nodes.length - 1) {
-    for (let index = 0; index < nodes.length - 1; index += 1) {
-      links.push({
-        id: `edge-fallback-${index}`,
-        source: nodes[index].id,
-        target: nodes[index + 1].id,
-        value: "学习路径",
-        lineStyle: { width: 1.2 }
-      });
-    }
-  }
-
-  return {
-    engine: "RAGFlow-style GraphRAG JSON",
-    categories,
-    nodes,
-    links: links.slice(0, 32)
-  };
 }
 
 export function highlightKnowledgePath(graph, answerResult, question = "") {
@@ -686,18 +652,26 @@ export function generateStudyPlan(kb, { goal = "期末复习", days = 5, level =
   const safeDays = Math.min(Math.max(Number(days) || 5, 1), 14);
   const topics = summary.reviewOrder.length ? summary.reviewOrder : ["资料问答", "重点总结", "练习复盘"];
 
+  const levelConfig = {
+    "零基础":   { multiplier: 1.5, tasks: ["逐字阅读资料原文，标记不理解的概念", "用自己的话复述每个概念的含义", "完成 1 道基础概念题并核对答案"] },
+    "基础一般": { multiplier: 1.0, tasks: ["阅读并标注核心段落，提取关键术语", "完成 2 道围绕关键概念的简答题", "总结一条可复述的引用来源"] },
+    "基础较好": { multiplier: 0.7, tasks: ["快速扫读资料，聚焦易混淆概念对比", "完成 2 道综合应用题并写出推理过程", "自主出 1 道题并给出参考答案"] },
+  };
+
+  const config = levelConfig[level] || levelConfig["基础一般"];
+
   return Array.from({ length: safeDays }, (_, index) => {
     const topic = topics[index % topics.length];
+    const minutes = Math.round((35 + (index % 3) * 10) * config.multiplier);
     return {
       day: index + 1,
       title: `Day ${index + 1}: ${topic}`,
       focus: `${goal} / ${level}`,
-      tasks: [
-        `阅读并标注与“${topic}”相关的资料片段`,
-        `完成 2 道围绕“${topic}”的简答题`,
-        index % 2 === 0 ? "整理一条可复述的引用来源" : "复盘上一轮错题并补充答案关键词"
-      ],
-      minutes: 35 + (index % 3) * 10
+      tasks: config.tasks.map((task) =>
+        task.includes("{topic}") ? task.replace("{topic}", topic) : task.replace("关键概念", topic).replace("核心概念", topic)
+      ),
+      minutes,
+      level,
     };
   });
 }
