@@ -1,8 +1,24 @@
 import os
+import re
+import time
 
 
 class RAGFlowError(RuntimeError):
     pass
+
+
+STOP_WORDS = {
+    "的", "了", "和", "是", "在", "可以", "应该", "什么", "为什么", "怎么", "如何",
+    "请问", "请", "一下", "一下子", "是否", "吗", "呢", "呀", "啊",
+}
+DEFAULT_MARKDOWN_CHUNK_METHOD = "book"
+DEFAULT_MARKDOWN_PARSER_CONFIG = {
+    "chunk_token_num": 256,
+    "delimiter": "\n\n",
+    "html4excel": False,
+    "graphrag": {"use_graphrag": False},
+    "raptor": {"use_raptor": False},
+}
 
 
 def _default_session():
@@ -13,8 +29,96 @@ def _default_session():
     return requests.Session()
 
 
+def _normalize_text(text):
+    return re.sub(r"[ \t]+", " ", str(text or "").replace("\r\n", "\n")).strip()
+
+
+def _tokenize_keywords(text):
+    text = _normalize_text(text).lower()
+    latin = re.findall(r"[a-z0-9][a-z0-9_./+\-]*", text)
+    chinese_phrases = re.findall(r"[\u4e00-\u9fa5]{2,}", text)
+    grams = []
+    for phrase in chinese_phrases:
+        max_size = min(4, len(phrase))
+        for size in range(2, max_size + 1):
+            grams.extend(phrase[index:index + size] for index in range(0, len(phrase) - size + 1))
+        grams.append(phrase)
+    terms = []
+    for term in [*latin, *chinese_phrases, *grams]:
+        cleaned = term.strip()
+        if len(cleaned) <= 1 or cleaned in STOP_WORDS:
+            continue
+        if cleaned.startswith(("为什么", "怎么", "如何", "请问")) and len(cleaned) > 2:
+            cleaned = cleaned[2:]
+        if cleaned and cleaned not in STOP_WORDS:
+            terms.append(cleaned)
+    return list(dict.fromkeys(terms))
+
+
+def _matched_terms(question, text, limit=8):
+    query_terms = _tokenize_keywords(question)
+    if not query_terms:
+        return []
+    haystack = _normalize_text(text).lower()
+    matched = [term for term in query_terms if term and term in haystack]
+    return matched[:limit]
+
+
+def _listify_terms(value):
+    if isinstance(value, list):
+        return [str(item).strip() for item in value if str(item).strip()]
+    if isinstance(value, str):
+        parts = re.split(r"[,，、;\n]+", value)
+        return [item.strip() for item in parts if item.strip()]
+    return []
+
+
+def _concept_tags(item, question, text, limit=6):
+    concepts = []
+    for candidate in (
+        item.get("concepts"),
+        item.get("important_keywords"),
+        item.get("keywords"),
+    ):
+        concepts.extend(_listify_terms(candidate))
+    if not concepts:
+        concepts.extend(_matched_terms(question, text, limit=limit))
+    if not concepts:
+        concepts.extend(_tokenize_keywords(text)[:limit])
+    deduped = []
+    for concept in concepts:
+        if concept and concept not in deduped:
+            deduped.append(concept)
+    return deduped[:limit]
+
+
+def _is_markdown_filename(filename):
+    name = str(filename or "").strip().lower()
+    return name.endswith((".md", ".markdown", ".mdx"))
+
+
+def _txt_upload_name(filename, fallback_stem):
+    original = str(filename or "").strip()
+    if not original:
+        return f"{fallback_stem}.txt"
+    stem, _ext = os.path.splitext(original)
+    stem = stem or fallback_stem
+    return f"{stem}.txt"
+
+
 class RAGFlowClient:
-    def __init__(self, base_url, api_key, dataset_id, chat_id, model=None, session=None, timeout=60):
+    def __init__(
+        self,
+        base_url,
+        api_key,
+        dataset_id,
+        chat_id,
+        model=None,
+        session=None,
+        timeout=60,
+        ready_timeout=30,
+        poll_interval=2,
+    ):
         self.base_url = str(base_url).rstrip("/")
         self.api_key = api_key
         self.dataset_id = dataset_id
@@ -22,6 +126,8 @@ class RAGFlowClient:
         self.model = model or self._derive_model_from_chat_id(chat_id)
         self.session = session
         self.timeout = timeout
+        self.ready_timeout = ready_timeout
+        self.poll_interval = poll_interval
 
     @classmethod
     def from_env(cls, environ=None, session=None):
@@ -34,7 +140,13 @@ class RAGFlowClient:
         }
         if not all(required.values()):
             return None
-        return cls(session=session, model=env.get("RAGFLOW_MODEL"), **required)
+        return cls(
+            session=session,
+            model=env.get("RAGFLOW_MODEL"),
+            ready_timeout=float(env.get("RAGFLOW_READY_TIMEOUT", 30)),
+            poll_interval=float(env.get("RAGFLOW_POLL_INTERVAL", 2)),
+            **required,
+        )
 
     @property
     def headers(self):
@@ -44,10 +156,21 @@ class RAGFlowClient:
         value = str(chat_id or "")
         return value.split("___", 1)[0] if "___" in value else value
 
-    def _post(self, path, **kwargs):
+    def _session_request(self, session, method, url, **kwargs):
+        if hasattr(session, "request"):
+            return session.request(method, url, **kwargs)
+        method_name = str(method or "").lower()
+        handler = getattr(session, method_name, None)
+        if not handler:
+            raise AttributeError(f"session does not support {method_name}")
+        return handler(url, **kwargs)
+
+    def _request(self, method, path, **kwargs):
         session = self.session or _default_session()
         try:
-            response = session.post(
+            response = self._session_request(
+                session,
+                method,
                 f"{self.base_url}{path}",
                 headers={**self.headers, **kwargs.pop("headers", {})},
                 timeout=self.timeout,
@@ -62,22 +185,206 @@ class RAGFlowClient:
             raise RAGFlowError(payload.get("message") or payload.get("msg") or str(payload))
         return payload
 
-    def ingest_documents(self, documents):
-        files = []
-        for index, document in enumerate(documents or []):
-            text = str(document.get("text") or "")
-            if not text.strip():
+    def _get(self, path, **kwargs):
+        return self._request("GET", path, **kwargs)
+
+    def _post(self, path, **kwargs):
+        return self._request("POST", path, **kwargs)
+
+    def _put(self, path, **kwargs):
+        return self._request("PUT", path, **kwargs)
+
+    def _delete(self, path, **kwargs):
+        return self._request("DELETE", path, **kwargs)
+
+    def _payload_data(self, payload):
+        if not isinstance(payload, dict):
+            return payload
+        return payload.get("data", payload)
+
+    def _as_list(self, value):
+        if isinstance(value, list):
+            return value
+        if isinstance(value, dict):
+            for key in ("docs", "documents", "items", "data", "rows", "chunks"):
+                nested = value.get(key)
+                if isinstance(nested, list):
+                    return nested
+        return []
+
+    def _normalize_document_ids(self, document_ids):
+        return [str(item) for item in (document_ids or []) if str(item).strip()]
+
+    def _document_state(self, document):
+        value = str(document.get("run") or document.get("status") or "").strip().lower()
+        if value in {"done", "finish", "finished", "completed", "complete", "ready", "success", "succeeded", "parsed", "1"}:
+            return "ready"
+        if value in {"failed", "failure", "error", "cancel", "cancelled", "canceled"}:
+            return "failed"
+        if value in {"", "0", "pending", "queued", "waiting", "start", "running", "processing", "parsing", "2", "3", "4"}:
+            return "processing"
+        return "processing"
+
+    def delete_documents(self, document_ids):
+        document_ids = self._normalize_document_ids(document_ids)
+        if not document_ids:
+            return {"deletedDocumentIds": [], "deletedCount": 0}
+        self._delete(
+            f"/api/v1/datasets/{self.dataset_id}/documents",
+            json={"ids": document_ids},
+            headers={"Content-Type": "application/json"},
+        )
+        return {"deletedDocumentIds": document_ids, "deletedCount": len(document_ids)}
+
+    def list_documents(self, page=1, page_size=100):
+        payload = self._get(
+            f"/api/v1/datasets/{self.dataset_id}/documents",
+            params={"page": page, "page_size": page_size},
+        )
+        return self._as_list(self._payload_data(payload))
+
+    def get_dataset(self):
+        payload = self._get("/api/v1/datasets", params={"id": self.dataset_id})
+        datasets = self._as_list(self._payload_data(payload))
+        return datasets[0] if datasets else {}
+
+    def configure_markdown_defaults(self):
+        dataset = self.get_dataset()
+        self._put(
+            f"/api/v1/datasets/{self.dataset_id}",
+            json={
+                "name": dataset.get("name") or self.dataset_id,
+                "chunk_method": DEFAULT_MARKDOWN_CHUNK_METHOD,
+                "parser_config": DEFAULT_MARKDOWN_PARSER_CONFIG,
+            },
+            headers={"Content-Type": "application/json"},
+        )
+
+    def configure_markdown_documents(self, documents):
+        configured = []
+        for item in documents or []:
+            if not isinstance(item, dict):
                 continue
-            filename = document.get("name") or f"knowbook-{index + 1}.md"
-            files.append(("file", (filename, text.encode("utf-8"), "text/markdown")))
+            document_id = str(item.get("id") or "").strip()
+            name = str(item.get("name") or "")
+            suffix = str(item.get("suffix") or "").lower().strip(".")
+            if not document_id:
+                continue
+            if suffix != "md" and not name.lower().endswith(".md"):
+                continue
+            payload = {
+                "chunk_method": DEFAULT_MARKDOWN_CHUNK_METHOD,
+                "parser_config": DEFAULT_MARKDOWN_PARSER_CONFIG,
+            }
+            if name:
+                payload["name"] = name
+            self._put(
+                f"/api/v1/datasets/{self.dataset_id}/documents/{document_id}",
+                json=payload,
+                headers={"Content-Type": "application/json"},
+            )
+            configured.append(document_id)
+        return configured
+
+    def _prepare_upload_document(self, document, index):
+        text = str(document.get("text") or "")
+        original_name = str(document.get("name") or f"knowbook-{index + 1}.md")
+        is_markdown = _is_markdown_filename(original_name)
+        upload_name = _txt_upload_name(original_name, f"knowbook-{index + 1}") if is_markdown else original_name
+        content_type = "text/plain" if is_markdown else "text/markdown"
+        return {
+            "text": text,
+            "original_name": original_name,
+            "upload_name": upload_name,
+            "content_type": content_type,
+            "is_markdown": is_markdown,
+        }
+
+    def configure_uploaded_documents(self, uploaded, prepared_documents):
+        configured = []
+        for index, item in enumerate(uploaded or []):
+            prepared = prepared_documents[index] if index < len(prepared_documents) else {}
+            should_configure = bool(prepared.get("is_markdown"))
+            if not should_configure:
+                continue
+            document_id = str(item.get("id") or "").strip()
+            if not document_id:
+                continue
+            payload = {
+                "name": prepared.get("upload_name") or item.get("name") or f"knowbook-{index + 1}.txt",
+                "chunk_method": DEFAULT_MARKDOWN_CHUNK_METHOD,
+                "parser_config": DEFAULT_MARKDOWN_PARSER_CONFIG,
+            }
+            self._put(
+                f"/api/v1/datasets/{self.dataset_id}/documents/{document_id}",
+                json=payload,
+                headers={"Content-Type": "application/json"},
+            )
+            configured.append(document_id)
+        return configured
+
+    def wait_for_documents(self, document_ids):
+        target_ids = set(self._normalize_document_ids(document_ids))
+        if not target_ids:
+            return {"ready": True, "status": "ready", "documents": [], "error": None}
+
+        deadline = time.time() + max(0, float(self.ready_timeout))
+        last_documents = []
+        while True:
+            documents = self.list_documents()
+            watched = [item for item in documents if str(item.get("id") or "") in target_ids]
+            last_documents = watched or last_documents
+            states = [self._document_state(item) for item in watched]
+            if watched and states and all(state == "ready" for state in states):
+                return {"ready": True, "status": "ready", "documents": watched, "error": None}
+            if watched and any(state == "failed" for state in states):
+                failed_ids = [str(item.get("id") or "") for item in watched if self._document_state(item) == "failed"]
+                return {
+                    "ready": False,
+                    "status": "failed",
+                    "documents": watched,
+                    "error": f"RAGFlow parsing failed for documents: {', '.join(failed_ids)}",
+                }
+            if time.time() >= deadline:
+                return {
+                    "ready": False,
+                    "status": "processing",
+                    "documents": last_documents,
+                    "error": "RAGFlow is still parsing the uploaded documents.",
+                }
+            time.sleep(max(0, float(self.poll_interval)))
+
+    def ingest_documents(self, documents, replace_document_ids=None):
+        files = []
+        prepared_documents = []
+        for index, document in enumerate(documents or []):
+            prepared = self._prepare_upload_document(document, index)
+            if not prepared["text"].strip():
+                continue
+            prepared_documents.append(prepared)
+            files.append(
+                (
+                    "file",
+                    (
+                        prepared["upload_name"],
+                        prepared["text"].encode("utf-8"),
+                        prepared["content_type"],
+                    ),
+                )
+            )
 
         if not files:
-            return {"documentIds": [], "documents": []}
+            return {"documentIds": [], "documents": [], "deletedDocumentIds": [], "ready": True, "status": "ready", "error": None}
+
+        deleted = self.delete_documents(replace_document_ids)
+        self.configure_markdown_defaults()
 
         upload = self._post(f"/api/v1/datasets/{self.dataset_id}/documents", files=files)
-        uploaded = upload.get("data") or upload.get("documents") or []
-        if isinstance(uploaded, dict):
-            uploaded = uploaded.get("documents") or uploaded.get("data") or [uploaded]
+        uploaded = self._as_list(self._payload_data(upload))
+        if not uploaded and isinstance(self._payload_data(upload), dict):
+            uploaded = [self._payload_data(upload)]
+
+        self.configure_uploaded_documents(uploaded, prepared_documents)
 
         document_ids = [item.get("id") for item in uploaded if isinstance(item, dict) and item.get("id")]
         if document_ids:
@@ -87,7 +394,48 @@ class RAGFlowClient:
                 headers={"Content-Type": "application/json"},
             )
 
-        return {"documentIds": document_ids, "documents": uploaded}
+        ready_state = self.wait_for_documents(document_ids)
+        return {
+            "documentIds": document_ids,
+            "documents": uploaded,
+            "deletedDocumentIds": deleted["deletedDocumentIds"],
+            "ready": ready_state["ready"],
+            "status": ready_state["status"],
+            "error": ready_state["error"],
+        }
+
+    def retrieve_chunks(
+        self,
+        question,
+        document_ids=None,
+        page=1,
+        page_size=10,
+        similarity_threshold=0.2,
+        vector_similarity_weight=0.3,
+        top_k=1024,
+        keyword=False,
+        rerank_id=None,
+    ):
+        payload = {
+            "question": question,
+            "dataset_ids": [self.dataset_id],
+            "document_ids": self._normalize_document_ids(document_ids),
+            "page": page,
+            "page_size": page_size,
+            "similarity_threshold": similarity_threshold,
+            "vector_similarity_weight": vector_similarity_weight,
+            "top_k": top_k,
+            "keyword": keyword,
+        }
+        if rerank_id:
+            payload["rerank_id"] = rerank_id
+        response = self._post(
+            "/api/v1/retrieval",
+            json=payload,
+            headers={"Content-Type": "application/json"},
+        )
+        data = self._payload_data(response)
+        return self._to_retrieved(self._as_list(data), question=question)
 
     def ask(self, question):
         payload = self._post(
@@ -106,7 +454,7 @@ class RAGFlowClient:
         return {
             "answer": answer_text,
             "citations": self._to_citations(references),
-            "retrieved": self._to_retrieved(references),
+            "retrieved": self._to_retrieved(references, question=question),
         }
 
     def _extract_answer_text(self, data):
@@ -141,28 +489,33 @@ class RAGFlowClient:
             if not isinstance(item, dict):
                 continue
             page = self._extract_page(item, index)
+            text = item.get("quote") or item.get("content") or item.get("text") or item.get("highlight") or ""
             citations.append({
-                "source": item.get("source") or item.get("docnm_kwd") or item.get("document_name") or f"RAGFlow 文档 {index + 1}",
+                "source": item.get("source") or item.get("docnm_kwd") or item.get("document_name") or item.get("document_keyword") or f"RAGFlow 文档 {index + 1}",
                 "page": page,
                 "chunkIndex": item.get("chunkIndex") or item.get("chunk_id") or index + 1,
                 "score": item.get("score") or item.get("similarity") or item.get("vector_similarity") or 0,
-                "quote": (item.get("quote") or item.get("content") or item.get("text") or "")[:160],
+                "quote": text[:160],
+                "concepts": _concept_tags(item, "", text),
             })
         return citations
 
-    def _to_retrieved(self, references):
+    def _to_retrieved(self, references, question=""):
         retrieved = []
         for index, item in enumerate(references or []):
             if not isinstance(item, dict):
                 continue
-            text = item.get("content") or item.get("text") or item.get("quote") or ""
+            text = item.get("content") or item.get("text") or item.get("quote") or item.get("highlight") or ""
+            matched_terms = item.get("important_keywords") or item.get("keywords") or _matched_terms(question, text)
             retrieved.append({
                 "id": item.get("id") or item.get("chunk_id") or f"ragflow-chunk-{index + 1}",
-                "source": item.get("source") or item.get("docnm_kwd") or item.get("document_name") or f"RAGFlow 文档 {index + 1}",
+                "source": item.get("source") or item.get("docnm_kwd") or item.get("document_name") or item.get("document_keyword") or f"RAGFlow ??? {index + 1}",
                 "page": self._extract_page(item, index),
-                "chunkIndex": item.get("chunkIndex") or index + 1,
+                "chunkIndex": item.get("chunkIndex") or item.get("chunk_id") or index + 1,
                 "text": text,
-                "score": item.get("score") or item.get("similarity") or 0,
-                "matchedTerms": [],
+                "score": item.get("score") or item.get("similarity") or item.get("vector_similarity") or 0,
+                "matchedTerms": matched_terms,
+                "concepts": _concept_tags(item, question, text),
+                "documentId": item.get("document_id") or item.get("doc_id"),
             })
         return retrieved

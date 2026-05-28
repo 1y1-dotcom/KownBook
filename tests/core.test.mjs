@@ -15,6 +15,7 @@ import {
   gradeQuiz,
   generateStudyPlan,
   highlightKnowledgePath,
+  inferCoreConcepts,
   extractKnowledgeGraph,
   normalizeChunkOptions,
   summarizeKnowledgeBase,
@@ -38,7 +39,44 @@ test("buildKnowledgeBase chunks text and preserves citation metadata", () => {
   assert.ok(kb.chunks.length >= 2);
   assert.equal(kb.chunks[0].source, "计算机网络.md");
   assert.equal(kb.chunks[0].chunkIndex, 1);
+  assert.ok(kb.chunks[0].concepts.length > 0);
   assert.ok(kb.stats.totalTerms > 0);
+});
+
+test("inferCoreConcepts extracts domain tags for systems markdown chunks", () => {
+  const text = `
+  操作系统通过虚拟内存为每个进程提供独立地址空间，MMU 负责地址翻译。
+  int 使用补码表示有符号整数，符号位参与溢出判断。
+  memcpy 和 copy_from_kernel 需要区分用户态与内核边界，KSIZE 限制复制长度。
+  float 由符号位、exp 和 frac 组成，double 提供更高精度。
+  `;
+  const concepts = inferCoreConcepts(text, 12);
+
+  assert.ok(concepts.includes("操作系统"));
+  assert.ok(concepts.includes("虚拟内存"));
+  assert.ok(concepts.includes("补码"));
+  assert.ok(concepts.includes("memcpy"));
+  assert.ok(concepts.includes("copy_from_kernel"));
+  assert.ok(concepts.includes("float"));
+  assert.ok(!concepts.includes("资料"));
+});
+
+test("buildKnowledgeBase concepts feed retrieval citations and graph nodes", () => {
+  const kb = buildKnowledgeBase([
+    {
+      name: "csapp.md",
+      text: "补码用于表示有符号整数，虚拟内存通过 MMU 完成地址翻译，memcpy 需要关注用户态和内核边界。"
+    }
+  ]);
+  const result = answerQuestion(kb, "补码和虚拟内存分别是什么？");
+  const graph = extractKnowledgeGraph(kb, { graphMode: "auto" });
+
+  assert.ok(kb.chunks[0].concepts.includes("补码"));
+  assert.ok(kb.chunks[0].concepts.includes("虚拟内存"));
+  assert.ok(result.citations[0].concepts.includes("补码"));
+  assert.ok(result.retrieved[0].concepts.includes("虚拟内存"));
+  assert.ok(graph.nodes.some((node) => node.name === "补码"));
+  assert.ok(graph.nodes.some((node) => node.name === "虚拟内存"));
 });
 
 test("normalizeChunkOptions applies new defaults and safe clamping", () => {
@@ -266,22 +304,24 @@ test("app removes artificial ingest delay and promotes rich answer cards", () =>
   assert.match(css, /\.chat-bubble\.bot\.rich/);
 });
 
-test("extractKnowledgeGraph auto-detects algorithm problem-solution mode", () => {
+test("extractKnowledgeGraph uses domain mode while preserving extracted concept nodes", () => {
   const kb = buildKnowledgeBase([
     {
-      name: "rmq.md",
-      text: "二维 RMQ 问题、静态区间极速查询、ST表、二维前缀和、线段树高频更新。"
+      name: "csapp.md",
+      text: "# 第一章 信息的表示与处理\n## 1.1 信息存储\n补码和字节序是核心概念。公式：x = B2U(X)。\n## 1.2 常考对比\n高频考法：不要混淆补码和原码。"
     }
   ]);
   const graph = extractKnowledgeGraph(kb, { graphMode: "auto" });
 
-  assert.equal(graph.mode, "algorithm_problem_solution");
-  assert.ok(graph.allowedRelationTypes.includes("alternative"));
-  assert.ok(graph.nodes.some((node) => node.name === "ST表"));
-  assert.ok(graph.nodes.some((node) => node.name === "二维前缀和"));
+  assert.equal(graph.mode, "systems_layered");
+  assert.ok(graph.allowedNodeTypes.includes("kernel"));
+  assert.ok(graph.allowedNodeTypes.includes("mechanism"));
+  assert.ok(graph.nodes.some((node) => node.name === "补码"));
+  assert.ok(graph.nodes.some((node) => node.name === "原码"));
+  assert.ok(graph.links.some((link) => ["maps_to", "implements", "triggers", "cooccur"].includes(link.type)));
 });
 
-test("extractKnowledgeGraph builds systems and fullstack template graphs", () => {
+test("extractKnowledgeGraph keeps compatibility modes and adds dynamic concept nodes", () => {
   const systemsKb = buildKnowledgeBase([
     {
       name: "csapp.md",
@@ -305,6 +345,19 @@ test("extractKnowledgeGraph builds systems and fullstack template graphs", () =>
   assert.equal(fullstackGraph.mode, "fullstack_component_dependency");
   assert.ok(fullstackGraph.nodes.some((node) => node.name === "Server Component"));
   assert.ok(fullstackGraph.links.some((link) => link.type === "fetches_data_with"));
+
+  const chapterKb = buildKnowledgeBase([
+    {
+      name: "rmq.md",
+      text: "# RMQ 专题\n二维前缀和适合静态矩形求和，但要先理解一维前缀和。高频考法：区分二维前缀和和线段树。"
+    }
+  ]);
+  const chapterGraph = extractKnowledgeGraph(chapterKb, { graphMode: "auto" });
+
+  assert.equal(chapterGraph.mode, "algorithm_problem_solution");
+  assert.ok(chapterGraph.nodes.some((node) => node.name === "二维前缀和"));
+  assert.ok(chapterGraph.nodes.some((node) => node.name === "线段树"));
+  assert.ok(chapterGraph.links.some((link) => ["solves", "implements", "alternative"].includes(link.type)));
 });
 
 test("index html exposes graph mode selector and sends graphMode to ingest", () => {
@@ -341,6 +394,14 @@ test("app renders learning route as the primary graph view", () => {
   const coreSrc = readFileSync(join(process.cwd(), "frontend", "src", "app-core.js"), "utf8");
   assert.match(coreSrc, /extendsTo/);
   assert.match(coreSrc, /buildLearningRouteFromGraph/);
+});
+
+test("app graph renderer survives missing ECharts and renders categories", () => {
+  const appSrc = readFileSync(join(process.cwd(), "frontend", "src", "app.js"), "utf8");
+
+  assert.match(appSrc, /window\.echarts/);
+  assert.match(appSrc, /chart-fallback/);
+  assert.match(appSrc, /categories/);
 });
 
 function extractFunctionSource(html, name) {

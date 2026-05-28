@@ -30,6 +30,76 @@ function resolveSynonym(term) {
   return _SYNONYM_REVERSE[term.toLowerCase()] || term.toLowerCase();
 }
 
+const CORE_CONCEPT_PATTERNS = [
+  ["GraphRAG", /\bgraphrag\b|知识图谱|图谱|关系抽取|实体关系/i],
+  ["RAGFlow", /\bragflow\b/i],
+  ["RAG", /\brag\b|检索增强|检索生成/i],
+  ["chunk", /\bchunk(?:ing)?\b|分块|切块|切分/i],
+  ["Markdown", /\bmarkdown\b|markdown文件/i],
+  ["Book解析", /\bbook\b|书籍解析|book策略/i],
+  ["General解析", /\bgeneral\b|通用解析|general策略/i],
+  ["向量索引", /向量索引|embedding|嵌入|语义索引/i],
+  ["倒排索引", /倒排索引|关键词索引|全文索引/i],
+  ["相似度阈值", /similarity|阈值|score|top[_-]?k/i],
+  ["LLM", /\bllm\b|大模型|语言模型/i],
+  ["Flash", /\bflash\b|gemini.*flash/i],
+  ["DeepSeek", /\bdeepseek\b/i],
+  ["bit", /\bbit\b|比特|二进制位/i],
+  ["位", /位(?:序号|宽|数|模式)?|符号位/i],
+  ["字节", /字节|\bbyte\b/i],
+  ["机器码", /机器码|machine code/i],
+  ["nop", /\bnop\b/i],
+  ["补码", /补码|two'?s complement/i],
+  ["反码", /反码|one'?s complement/i],
+  ["原码", /原码|sign magnitude/i],
+  ["符号位", /符号位|sign bit/i],
+  ["无符号整数", /无符号整数|unsigned/i],
+  ["有符号整数", /有符号整数|signed integer/i],
+  ["int", /\bint(?:eger)?\b|整数/i],
+  ["float", /\bfloat\b|单精度/i],
+  ["double", /\bdouble\b|双精度/i],
+  ["exp", /\bexp\b|指数位|阶码/i],
+  ["frac", /\bfrac\b|尾数|小数部分/i],
+  ["浮点数", /浮点数|floating point/i],
+  ["精度", /精度|舍入|rounding/i],
+  ["溢出", /溢出|overflow/i],
+  ["类型转换", /类型转换|强制转换|隐式转换|cast/i],
+  ["小端序", /小端序|little[- ]?endian/i],
+  ["大端序", /大端序|big[- ]?endian/i],
+  ["端序", /端序|endianness/i],
+  ["操作系统", /操作系统|operating system|\bos\b/i],
+  ["进程", /进程|process/i],
+  ["线程", /线程|thread/i],
+  ["并发", /并发|concurrency|并行/i],
+  ["虚拟内存", /虚拟内存|virtual memory/i],
+  ["物理内存", /物理内存|physical memory/i],
+  ["MMU", /\bmmu\b|内存管理单元/i],
+  ["缺页异常", /缺页异常|page fault/i],
+  ["系统调用", /系统调用|syscall|system call/i],
+  ["用户态", /用户态|user mode|user space/i],
+  ["内核", /内核|kernel/i],
+  ["I/O设备", /\bi\/?o\b|输入输出|io设备|i\/o设备/i],
+  ["缓存", /缓存|cache/i],
+  ["memcpy", /\bmemcpy\b/i],
+  ["copy_from_kernel", /\bcopy_from_kernel\b/i],
+  ["KSIZE", /\bksize\b/i],
+  ["TCP", /\btcp\b/i],
+  ["UDP", /\budp\b/i],
+  ["三次握手", /三次握手|three[- ]?way handshake/i],
+  ["流量控制", /流量控制|flow control/i],
+  ["拥塞控制", /拥塞控制|congestion control/i]
+];
+
+const GENERIC_CONCEPT_WORDS = new Set([
+  "资料", "文档", "内容", "当前", "上传", "用户", "系统", "页面", "部分", "这里", "这个", "这些",
+  "一种", "一个", "可以", "需要", "进行", "通过", "使用", "实现", "例如", "如果", "因为", "所以",
+  "但是", "然后", "时候", "问题", "答案", "引用", "来源", "结果", "方法", "主要", "不同", "相关",
+  "知识", "学习", "课程", "文件", "解析", "显示", "没有", "不是", "就是", "能够", "应该", "以及",
+  "或者", "比较", "说明", "包括", "所有", "核心", "标签"
+]);
+
+const WEAK_CORE_CONCEPTS = new Set(["位", "bit", "符号位", "无符号整数", "有符号整数", "int", "exp", "frac", "精度"]);
+
 const DEFAULT_TEXT = `CoursePilot AI 是一个面向学生的 AI 资料学习系统。用户上传课程资料后，系统会解析文件、切分文本、建立知识库，并基于资料进行问答。
 
 RAG 的核心流程是先检索资料片段，再让大模型基于资料回答。回答应该展示引用来源，避免凭空编造。
@@ -74,6 +144,123 @@ export function tokenize(text = "") {
   return [...latin, ...chinese, ...chinesePairs]
     .map((term) => term.trim())
     .filter((term) => term.length > 1 && !STOP_WORDS.has(term));
+}
+
+function isCuratedCoreConcept(term) {
+  const key = String(term ?? "").toLowerCase();
+  return CORE_CONCEPT_PATTERNS.some(([label]) => label.toLowerCase() === key);
+}
+
+function normalizeConceptTerm(term) {
+  let value = String(term ?? "")
+    .replace(/^[\s"'`*_#>()[\]{}【】《》“”‘’.,，。:：;；!?！？/\\|-]+|[\s"'`*_#>()[\]{}【】《》“”‘’.,，。:：;；!?！？/\\|-]+$/g, "")
+    .trim();
+  if (!value) return "";
+  if (/^[a-z][a-z0-9_+\-/.()#]*$/i.test(value)) {
+    const canonical = {
+      llm: "LLM",
+      rag: "RAG",
+      ragflow: "RAGFlow",
+      graphrag: "GraphRAG",
+      tcp: "TCP",
+      udp: "UDP",
+      os: "OS",
+      mmu: "MMU",
+      io: "I/O设备",
+      bit: "bit",
+      byte: "字节",
+      int: "int",
+      float: "float",
+      double: "double",
+      exp: "exp",
+      frac: "frac",
+      memcpy: "memcpy",
+      copy_from_kernel: "copy_from_kernel",
+      ksize: "KSIZE",
+      nop: "nop"
+    };
+    value = canonical[value.toLowerCase()] ?? value;
+  }
+  if (value.length > 18 && /[\u4e00-\u9fa5]/.test(value)) return "";
+  if (!isCuratedCoreConcept(value) && /[\u4e00-\u9fa5]/.test(value) && value.length > 8 && /(通过|用于|表示|负责|提供|解决|确认|同步|需要|完成|关注|区分|参与|限制|组成|使用|为每个|由.+组成)/.test(value)) return "";
+  if (value.length <= 1 && value !== "位") return "";
+  if (GENERIC_CONCEPT_WORDS.has(value) || GENERIC_CONCEPT_WORDS.has(value.toLowerCase())) return "";
+  return value;
+}
+
+function uniqueConcepts(candidates, limit = 8) {
+  const seen = new Set();
+  const tags = [];
+  for (const candidate of candidates) {
+    const tag = normalizeConceptTerm(candidate);
+    if (!tag) continue;
+    const key = tag.toLowerCase();
+    if (seen.has(key)) continue;
+    const curated = isCuratedCoreConcept(tag);
+    if (!curated && tags.some((existing) => existing.includes(tag) && existing.length > tag.length)) continue;
+    for (let index = tags.length - 1; index >= 0; index -= 1) {
+      const existing = tags[index];
+      const existingCurated = isCuratedCoreConcept(existing);
+      if (curated && existing.includes(tag) && existing.length > tag.length && !existingCurated) {
+        seen.delete(existing.toLowerCase());
+        tags.splice(index, 1);
+        continue;
+      }
+      if (!existingCurated && tag.includes(existing) && tag.length > existing.length && curated) {
+        seen.delete(existing.toLowerCase());
+        tags.splice(index, 1);
+      }
+    }
+    seen.add(key);
+    tags.push(tag);
+    if (tags.length >= limit) break;
+  }
+  return tags;
+}
+
+export function inferCoreConcepts(text = "", limit = 8, question = "") {
+  const source = `${question ?? ""}\n${text ?? ""}`;
+  const lower = source.toLowerCase();
+  const candidates = [];
+  for (const [label, pattern] of CORE_CONCEPT_PATTERNS) {
+    if (pattern.test(source)) candidates.push(label);
+  }
+  for (const term of source.match(/\b[A-Za-z_][A-Za-z0-9_+\-/.#]{1,32}\b/g) ?? []) {
+    if (!/^(http|https|www|true|false|null|undefined|markdown|course|page|chunk)$/i.test(term)) {
+      candidates.push(term);
+    }
+  }
+  const cuePatterns = [
+    /(?:核心概念|关键词|标签|考点|概念|机制|算法|结构|模型|函数|接口|类型|策略|流程|问题|方法|结论)[:：是为叫]?\s*([A-Za-z0-9_+\-/.#\u4e00-\u9fa5]{2,18})/g,
+    /([A-Za-z0-9_+\-/.#\u4e00-\u9fa5]{2,18})(?:是|用于|表示|负责|提供|解决|确认|同步|抽象|映射|转换|溢出|解析|检索|索引|切分)/g
+  ];
+  for (const pattern of cuePatterns) {
+    for (const match of source.matchAll(pattern)) {
+      for (const item of String(match[1] ?? "").split(/[、,，/]|和|与|及|或|vs|VS/)) candidates.push(item);
+    }
+  }
+  for (const term of source.match(/[\u4e00-\u9fa5A-Za-z0-9_+\-/.#]*(?:系统|内存|进程|线程|缓存|索引|检索|图谱|解析|分块|切块|算法|模型|函数|接口|补码|反码|原码|端序|溢出|精度|握手|控制|调用|内核|用户态|机器码|字节|符号位|浮点数)[\u4e00-\u9fa5A-Za-z0-9_+\-/.#]*/g) ?? []) {
+    candidates.push(term);
+  }
+  for (const term of source.match(/[\u4e00-\u9fa5]{2,8}/g) ?? []) {
+    if (!GENERIC_CONCEPT_WORDS.has(term) && !/(资料|文档|内容|当前|上传|用户|系统|可以|需要)$/.test(term)) {
+      candidates.push(term);
+    }
+  }
+  return uniqueConcepts(candidates, Math.max(limit * 3, limit))
+    .sort((a, b) => {
+      const ai = CORE_CONCEPT_PATTERNS.findIndex(([label]) => label === a);
+      const bi = CORE_CONCEPT_PATTERNS.findIndex(([label]) => label === b);
+      const ap = (ai >= 0 ? ai / 100 : 999) + (WEAK_CORE_CONCEPTS.has(a) ? 40 : 0);
+      const bp = (bi >= 0 ? bi / 100 : 999) + (WEAK_CORE_CONCEPTS.has(b) ? 40 : 0);
+      if (ap !== bp) return ap - bp;
+      const escapedA = a.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").toLowerCase();
+      const escapedB = b.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").toLowerCase();
+      const af = (lower.match(new RegExp(escapedA, "g")) ?? []).length;
+      const bf = (lower.match(new RegExp(escapedB, "g")) ?? []).length;
+      return bf - af || b.length - a.length;
+    })
+    .slice(0, limit);
 }
 
 function splitBySentences(text) {
@@ -193,6 +380,7 @@ export function buildKnowledgeBase(documents, options = {}) {
   const chunks = safeDocuments.flatMap((doc) =>
     chunkText(doc.text, chunkOptions).map((chunk, index) => {
       const tokens = tokenize(chunk);
+      const concepts = inferCoreConcepts(chunk, 6);
       return {
         id: `${doc.id}-chunk-${index + 1}`,
         documentId: doc.id,
@@ -200,6 +388,11 @@ export function buildKnowledgeBase(documents, options = {}) {
         chunkIndex: index + 1,
         page: Math.floor(index / 3) + 1,
         text: chunk,
+        title: concepts[0] ? `${concepts[0]} 片段` : `资料片段 ${index + 1}`,
+        concepts,
+        purpose: concepts.length ? `围绕 ${concepts.slice(0, 3).join("、")} 的本地检索片段。` : "从上传资料中切分出的本地检索片段。",
+        difficulty: "core",
+        prerequisites: [],
         tokens,
         termFrequency: frequencyMap(tokens)
       };
@@ -231,6 +424,7 @@ export function retrieveChunks(kb, question, topK = 4) {
     .map((chunk) => ({
       ...chunk,
       score: scoreChunk(queryTerms, chunk),
+      concepts: chunk.concepts?.length ? chunk.concepts : inferCoreConcepts(chunk.text, 6, question),
       matchedTerms: queryTerms.filter((term) => hasTermFrequency(chunk.termFrequency, term))
     }))
     .filter((chunk) => chunk.score > 0)
@@ -261,7 +455,8 @@ export function answerQuestion(kb, question, options = {}) {
     page: chunk.page,
     chunkIndex: chunk.chunkIndex,
     score: chunk.score,
-    quote: firstSentence(chunk.text)
+    quote: firstSentence(chunk.text),
+    concepts: chunk.concepts?.length ? chunk.concepts : inferCoreConcepts(chunk.text, 6, question)
   }));
 
   const evidence = retrieved
@@ -1140,8 +1335,19 @@ function _generateDynamicNodes(kb) {
   const phrases = _extractPhrases(allText, 2, 5);
   const templateNames = _templateDefaultNodeNames();
   const stopSet = new Set([...STOP_WORDS]);
+  const conceptEntries = [];
+  const conceptSeen = new Set();
+  for (const chunk of kb?.chunks || []) {
+    const concepts = chunk.concepts?.length ? chunk.concepts : inferCoreConcepts(chunk.text, 6);
+    for (const concept of concepts) {
+      const key = String(concept).toLowerCase();
+      if (!concept || conceptSeen.has(key) || templateNames.has(key)) continue;
+      conceptSeen.add(key);
+      conceptEntries.push([concept, 3]);
+    }
+  }
 
-  return phrases
+  return [...conceptEntries, ...phrases]
     .filter(([phrase, freq]) => {
       if (phrase.length < 2 || freq < 2) return false;
       if (templateNames.has(phrase.toLowerCase())) return false;

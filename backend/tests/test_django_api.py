@@ -90,7 +90,7 @@ class KnowBookDjangoApiTests(unittest.TestCase):
         self.assertGreaterEqual(compact_payload["knowledgeBase"]["stats"]["chunks"], 2)
         self.assertEqual(wide_payload["knowledgeBase"]["stats"]["documents"], 1)
 
-    def test_ask_endpoint_returns_error_without_llm(self):
+    def test_ask_endpoint_returns_error_without_ragflow_and_llm(self):
         with patch("knowbook_api.views.get_ragflow_client", return_value=None), patch(
             "knowbook_api.views.get_llm_client", return_value=None
         ):
@@ -118,29 +118,150 @@ class KnowBookDjangoApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 503)
         self.assertIn("LLM", response.json()["error"])
 
-    def test_ask_endpoint_uses_llm_even_when_ragflow_is_configured(self):
+    def test_ingest_endpoint_returns_ragflow_ready_state(self):
         class FakeRAGFlowClient:
-            def ask(self, question):
+            def ingest_documents(self, documents, replace_document_ids=None):
                 return {
-                    "answer": f"RAGFlow answer for {question}",
-                    "citations": [{"source": "ragflow.md", "page": 1, "chunkIndex": 1, "score": 0.9, "quote": "quote"}],
-                    "retrieved": [{"id": "r1", "source": "ragflow.md", "page": 1, "chunkIndex": 1, "text": "quote", "score": 0.9}],
+                    "documentIds": ["rag-doc-1"],
+                    "documents": [{"id": "rag-doc-1", "name": documents[0]["name"]}],
+                    "deletedDocumentIds": replace_document_ids or [],
+                    "ready": True,
+                    "status": "ready",
+                    "error": None,
                 }
+
+        with patch("knowbook_api.views.get_ragflow_client", return_value=FakeRAGFlowClient()), patch(
+            "knowbook_api.views.get_llm_client", return_value=None
+        ):
+            response = self.client.post(
+                "/api/ingest",
+                data=json.dumps(
+                    {
+                        "documents": [
+                            {
+                                "name": "network.md",
+                                "text": "TCP handshake confirms both directions.",
+                            }
+                        ]
+                    }
+                ),
+                content_type="application/json",
+            )
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertTrue(payload["ragflow"]["enabled"])
+        self.assertTrue(payload["ragflow"]["ready"])
+        self.assertEqual(payload["ragflow"]["status"], "ready")
+        self.assertEqual(payload["ragflow"]["documentIds"], ["rag-doc-1"])
+
+    def test_ingest_endpoint_replaces_previous_ragflow_documents(self):
+        class FakeRAGFlowClient:
+            def __init__(self):
+                self.replace_calls = []
+
+            def ingest_documents(self, documents, replace_document_ids=None):
+                self.replace_calls.append(list(replace_document_ids or []))
+                return {
+                    "documentIds": [f"rag-doc-{len(self.replace_calls)}"],
+                    "documents": [],
+                    "deletedDocumentIds": replace_document_ids or [],
+                    "ready": True,
+                    "status": "ready",
+                    "error": None,
+                }
+
+        fake = FakeRAGFlowClient()
+        with patch("knowbook_api.views.get_ragflow_client", return_value=fake), patch(
+            "knowbook_api.views.get_llm_client", return_value=None
+        ):
+            self.client.post(
+                "/api/ingest",
+                data=json.dumps({"documents": [{"name": "a.md", "text": "A content"}]}),
+                content_type="application/json",
+            )
+            response = self.client.post(
+                "/api/ingest",
+                data=json.dumps({"documents": [{"name": "b.md", "text": "B content"}]}),
+                content_type="application/json",
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(fake.replace_calls[0], [])
+        self.assertEqual(fake.replace_calls[1], ["rag-doc-1"])
+
+    def test_ask_endpoint_blocks_while_ragflow_is_indexing(self):
+        class FakeRAGFlowClient:
+            def ingest_documents(self, documents, replace_document_ids=None):
+                return {
+                    "documentIds": ["rag-doc-1"],
+                    "documents": [],
+                    "deletedDocumentIds": replace_document_ids or [],
+                    "ready": False,
+                    "status": "processing",
+                    "error": "still parsing",
+                }
+
+            def retrieve_chunks(self, question, document_ids=None, page_size=8, top_k=256, similarity_threshold=0.18):
+                raise AssertionError("retrieve_chunks should not be called while indexing")
+
+        with patch("knowbook_api.views.get_ragflow_client", return_value=FakeRAGFlowClient()), patch(
+            "knowbook_api.views.get_llm_client", return_value=None
+        ):
+            self.client.post(
+                "/api/ingest",
+                data=json.dumps({"documents": [{"name": "network.md", "text": "TCP handshake confirms both directions."}]}),
+                content_type="application/json",
+            )
+            response = self.client.post(
+                "/api/ask",
+                data=json.dumps({"question": "Why does TCP need three handshakes?"}),
+                content_type="application/json",
+            )
+
+        self.assertEqual(response.status_code, 409)
+        payload = response.json()
+        self.assertIn("still indexing", payload["error"])
+        self.assertEqual(payload["retrieval"]["readyState"], "processing")
+
+    def test_ask_endpoint_prefers_ragflow_retrieval_then_llm(self):
+        class FakeRAGFlowClient:
+            def retrieve_chunks(self, question, document_ids=None, page_size=8, top_k=256, similarity_threshold=0.18):
+                self.document_ids = list(document_ids or [])
+                self.page_sizes = getattr(self, "page_sizes", [])
+                self.page_sizes.append(page_size)
+                return [{"id": "r1", "source": "ragflow.md", "page": 1, "chunkIndex": 1, "text": "quote", "score": 0.9}]
+
+            def ask(self, question):
+                raise AssertionError("chat fallback should not be used when LLM is configured")
 
         class FakeLLMClient:
             def generate_grounded_answer(self, question, retrieved, graph_context):
                 return {
                     "answer": f"LLM with KB answer for {question}",
-                    "fromKnowledgeBase": "retrieved local chunk",
+                    "fromKnowledgeBase": "retrieved ragflow chunk",
                     "modelSupplement": "model expansion",
                     "citations": [{"source": retrieved[0]["source"], "chunkIndex": retrieved[0]["chunkIndex"]}],
                     "relatedGraphNodes": [],
                     "engine": "llm_with_kb",
                 }
 
-        with patch("knowbook_api.views.get_ragflow_client", return_value=FakeRAGFlowClient()), patch(
+        with patch("knowbook_api.views.get_ragflow_client", return_value=None), patch(
+            "knowbook_api.views.get_llm_client", return_value=None
+        ):
+            self.client.post(
+                "/api/ingest",
+                data=json.dumps({"documents": [{"name": "network.md", "text": "TCP handshake confirms both directions."}]}),
+                content_type="application/json",
+            )
+
+        fake = FakeRAGFlowClient()
+        with patch("knowbook_api.views.get_ragflow_client", return_value=fake), patch(
             "knowbook_api.views.get_llm_client", return_value=FakeLLMClient()
         ):
+            from knowbook_api.views import STATE
+
+            STATE["ragflow"] = {"enabled": True, "ready": True, "status": "ready", "documentIds": ["rag-doc-1"], "error": None}
             response = self.client.post(
                 "/api/ask",
                 data=json.dumps({"question": "RAGFlow"}),
@@ -151,6 +272,172 @@ class KnowBookDjangoApiTests(unittest.TestCase):
         payload = response.json()
         self.assertIn("LLM with KB answer", payload["answer"]["answer"])
         self.assertEqual(payload["answer"]["engine"], "llm_with_kb")
+        self.assertEqual(payload["retrieval"]["engine"], "ragflow")
+        self.assertEqual(payload["retrieval"]["mode"], "ragflow_retrieval_llm")
+        self.assertEqual(payload["retrieval"]["retrievedCount"], 1)
+        self.assertEqual(payload["retrieval"]["profile"], "fast_path_single_pass")
+        self.assertEqual(payload["answer"]["retrieved"][0]["concepts"], ["quote"])
+        self.assertEqual(payload["answer"]["citations"][0]["concepts"], ["quote"])
+        self.assertEqual(fake.document_ids, ["rag-doc-1"])
+        self.assertEqual(fake.page_sizes, [4])
+
+    def test_ask_endpoint_retries_with_broader_ragflow_search_when_fast_path_misses(self):
+        class FakeRAGFlowClient:
+            def __init__(self):
+                self.calls = []
+
+            def retrieve_chunks(self, question, document_ids=None, page_size=8, top_k=256, similarity_threshold=0.18):
+                self.calls.append({"page_size": page_size, "top_k": top_k, "similarity_threshold": similarity_threshold})
+                if len(self.calls) == 1:
+                    return []
+                return [{"id": "r2", "source": "ragflow.md", "page": 1, "chunkIndex": 2, "text": "broader quote", "score": 0.88}]
+
+            def ask(self, question):
+                raise AssertionError("chat fallback should not be used when LLM is configured")
+
+        class FakeLLMClient:
+            def generate_grounded_answer(self, question, retrieved, graph_context):
+                return {
+                    "answer": f"LLM with KB answer for {question}",
+                    "fromKnowledgeBase": "retrieved ragflow chunk",
+                    "modelSupplement": "model expansion",
+                    "citations": [{"source": retrieved[0]["source"], "chunkIndex": retrieved[0]["chunkIndex"]}],
+                    "relatedGraphNodes": [],
+                    "engine": "llm_with_kb",
+                }
+
+        fake = FakeRAGFlowClient()
+        with patch("knowbook_api.views.get_ragflow_client", return_value=fake), patch(
+            "knowbook_api.views.get_llm_client", return_value=FakeLLMClient()
+        ):
+            from knowbook_api.views import STATE
+
+            STATE["ragflow"] = {"enabled": True, "ready": True, "status": "ready", "documentIds": ["rag-doc-1"], "error": None}
+            response = self.client.post(
+                "/api/ask",
+                data=json.dumps({"question": "RAGFlow retry"}),
+                content_type="application/json",
+            )
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload["retrieval"]["profile"], "fast_path_broad_retry")
+        self.assertEqual(fake.calls[0]["page_size"], 4)
+        self.assertEqual(fake.calls[1]["page_size"], 8)
+
+    def test_ask_endpoint_falls_back_to_local_llm_when_ragflow_retrieval_fails(self):
+        from knowbook_api.ragflow_client import RAGFlowError
+
+        class BrokenRAGFlowClient:
+            def retrieve_chunks(self, question, document_ids=None, page_size=8, top_k=256, similarity_threshold=0.18):
+                raise RAGFlowError("ragflow unavailable")
+
+        class FakeLLMClient:
+            def generate_grounded_answer(self, question, retrieved, graph_context):
+                return {
+                    "answer": f"LLM fallback answer for {question}",
+                    "fromKnowledgeBase": "fallback grounding",
+                    "modelSupplement": "fallback supplement",
+                    "citations": [{"source": retrieved[0]["source"], "chunkIndex": retrieved[0]["chunkIndex"]}],
+                    "relatedGraphNodes": [],
+                    "engine": "llm_with_kb",
+                }
+
+        with patch("knowbook_api.views.get_ragflow_client", return_value=None), patch(
+            "knowbook_api.views.get_llm_client", return_value=None
+        ):
+            self.client.post(
+                "/api/ingest",
+                data=json.dumps(
+                    {
+                        "documents": [
+                            {
+                                "name": "network.md",
+                                "text": "TCP handshake confirms both directions. RAG answers should keep citations.",
+                            }
+                        ]
+                    }
+                ),
+                content_type="application/json",
+            )
+
+        with patch("knowbook_api.views.get_ragflow_client", return_value=BrokenRAGFlowClient()), patch(
+            "knowbook_api.views.get_llm_client", return_value=FakeLLMClient()
+        ):
+            response = self.client.post(
+                "/api/ask",
+                data=json.dumps({"question": "RAGFlow"}),
+                content_type="application/json",
+            )
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertIn("LLM fallback answer", payload["answer"]["answer"])
+        self.assertEqual(payload["answer"]["engine"], "local_llm_fallback")
+        self.assertEqual(payload["retrieval"]["mode"], "fallback_keyword_retrieval")
+        self.assertEqual(payload["retrieval"]["engine"], "local")
+        self.assertIn("ragflow unavailable", payload["retrieval"]["fallbackReason"])
+        self.assertTrue(payload["answer"]["retrieved"][0]["concepts"])
+        self.assertEqual(payload["answer"]["citations"][0]["concepts"], payload["answer"]["retrieved"][0]["concepts"])
+
+    def test_ask_endpoint_does_not_silently_fallback_when_ragflow_returns_no_chunks(self):
+        class EmptyRAGFlowClient:
+            def retrieve_chunks(self, question, document_ids=None, page_size=8, top_k=256, similarity_threshold=0.18):
+                return []
+
+        class FakeLLMClient:
+            def generate_grounded_answer(self, question, retrieved, graph_context):
+                raise AssertionError("LLM should not be called when RAGFlow retrieval misses")
+
+        with patch("knowbook_api.views.get_ragflow_client", return_value=EmptyRAGFlowClient()), patch(
+            "knowbook_api.views.get_llm_client", return_value=FakeLLMClient()
+        ):
+            from knowbook_api.views import STATE
+
+            STATE["ragflow"] = {"enabled": True, "ready": True, "status": "ready", "documentIds": ["rag-doc-1"], "error": None}
+            response = self.client.post(
+                "/api/ask",
+                data=json.dumps({"question": "RAGFlow"}),
+                content_type="application/json",
+            )
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertIn("did not retrieve any matching", payload["answer"]["answer"])
+        self.assertEqual(payload["retrieval"]["engine"], "ragflow")
+        self.assertEqual(payload["retrieval"]["retrievedCount"], 0)
+
+    def test_ask_endpoint_uses_ragflow_chat_when_llm_missing(self):
+        class FakeRAGFlowClient:
+            def retrieve_chunks(self, question, document_ids=None, page_size=8, top_k=256, similarity_threshold=0.18):
+                return [{"id": "r1", "source": "ragflow.md", "page": 1, "chunkIndex": 1, "text": "quote", "score": 0.9}]
+
+            def ask(self, question):
+                return {
+                    "answer": f"RAGFlow answer for {question}",
+                    "citations": [{"source": "ragflow.md", "page": 1, "chunkIndex": 1, "score": 0.9, "quote": "quote"}],
+                    "retrieved": [],
+                }
+
+        with patch("knowbook_api.views.get_ragflow_client", return_value=FakeRAGFlowClient()), patch(
+            "knowbook_api.views.get_llm_client", return_value=None
+        ):
+            from knowbook_api.views import STATE
+
+            STATE["ragflow"] = {"enabled": True, "ready": True, "status": "ready", "documentIds": ["rag-doc-1"], "error": None}
+            response = self.client.post(
+                "/api/ask",
+                data=json.dumps({"question": "RAGFlow"}),
+                content_type="application/json",
+            )
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertIn("RAGFlow answer", payload["answer"]["answer"])
+        self.assertEqual(payload["answer"]["engine"], "ragflow_primary")
+        self.assertEqual(payload["retrieval"]["mode"], "ragflow_retrieval_chat_answer")
+        self.assertTrue(payload["answer"]["retrieved"][0]["concepts"])
+        self.assertTrue(payload["answer"]["citations"][0]["concepts"])
 
     def test_ask_endpoint_uses_configured_llm_client_for_local_rag(self):
         class FakeLLMClient:
@@ -187,7 +474,7 @@ class KnowBookDjangoApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         payload = response.json()
         self.assertIn("LLM answer", payload["answer"]["answer"])
-        self.assertEqual(payload["answer"]["engine"], "llm_with_kb")
+        self.assertEqual(payload["answer"]["engine"], "local_llm_fallback")
 
     def test_ingest_endpoint_returns_llm_enrichment_when_available(self):
         class FakeLLMClient:
@@ -508,10 +795,42 @@ class KnowBookDjangoApiTests(unittest.TestCase):
             len(payload["knowledgeBase"]["chunks"][0]["text"]),
             len(payload["knowledgeBase"]["chunks"][1]["text"]),
         )
-        self.assertEqual(payload["graph"]["mode"], "algorithm_problem_solution")
+        self.assertEqual(payload["graph"]["mode"], "chapter_learning_route")
         self.assertIn(payload["graph"]["links"][0]["type"], payload["graph"]["allowedRelationTypes"])
-        self.assertIn("solution", payload["graph"]["allowedNodeTypes"])
+        self.assertIn("formula_or_algorithm", payload["graph"]["allowedNodeTypes"])
         self.assertEqual(payload["graph"]["nodes"][0]["sourceChunkIds"][0], "ai-chunk-prefix-1d")
+
+    def test_ingest_returns_core_concepts_for_local_chunk_preview_and_graph(self):
+        with patch("knowbook_api.views.get_ragflow_client", return_value=None), patch(
+            "knowbook_api.views.get_llm_client", return_value=None
+        ):
+            response = self.client.post(
+                "/api/ingest",
+                data=json.dumps(
+                    {
+                        "documents": [
+                            {
+                                "name": "systems.md",
+                                "text": "补码用于表示有符号整数。虚拟内存通过 MMU 完成地址翻译。memcpy 需要区分用户态与内核边界。",
+                            }
+                        ]
+                    }
+                ),
+                content_type="application/json",
+            )
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertTrue(payload["knowledgeBase"]["chunks"])
+        first_chunk = payload["knowledgeBase"]["chunks"][0]
+        self.assertTrue(first_chunk["concepts"])
+        self.assertIn("补码", first_chunk["concepts"])
+        self.assertIn("虚拟内存", first_chunk["concepts"])
+        self.assertTrue(first_chunk["title"])
+        self.assertEqual(first_chunk["difficulty"], "core")
+        graph_names = {node["name"] for node in payload["graph"]["nodes"]}
+        self.assertIn("补码", graph_names)
+        self.assertIn("虚拟内存", graph_names)
 
     def test_ask_endpoint_requires_llm_when_answering(self):
         with patch("knowbook_api.views.get_ragflow_client", return_value=None), patch(
@@ -560,7 +879,7 @@ class KnowBookDjangoApiTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         payload = response.json()
-        self.assertEqual(payload["answer"]["engine"], "llm_with_kb")
+        self.assertEqual(payload["answer"]["engine"], "local_llm_fallback")
         self.assertIn("资料提到", payload["answer"]["fromKnowledgeBase"])
         self.assertIn("模型补充", payload["answer"]["modelSupplement"])
 
@@ -979,6 +1298,86 @@ class KnowBookDjangoApiTests(unittest.TestCase):
         self.assertIn("whyLearnNow", first_step)
         self.assertIn("extendsTo", first_step)
         self.assertIn("branchOptions", first_step)
+
+    def test_ingest_defaults_to_chapter_learning_route_with_structured_nodes_and_links(self):
+        with patch("knowbook_api.views.get_ragflow_client", return_value=None), patch(
+            "knowbook_api.views.get_llm_client", return_value=None
+        ):
+            response = self.client.post(
+                "/api/ingest",
+                data=json.dumps(
+                    {
+                        "documents": [
+                            {
+                                "name": "csapp-ch1.md",
+                                "text": (
+                                    "# 第一章 信息的表示与处理\n"
+                                    "## 1.1 信息存储\n"
+                                    "补码、位向量和字节序是核心概念。O(1) 是常见复杂度结论。\n"
+                                    "## 1.2 常考对比\n"
+                                    "高频考法：区分大端与小端，不要混淆补码和原码。\n"
+                                    "公式：x = B2U(X)。算法：位扩展。\n"
+                                ),
+                            }
+                        ]
+                    }
+                ),
+                content_type="application/json",
+            )
+
+        self.assertEqual(response.status_code, 200)
+        graph = response.json()["graph"]
+        self.assertEqual(graph["mode"], "chapter_learning_route")
+        self.assertIn("chapter", graph["allowedNodeTypes"])
+        self.assertIn("exam_point", graph["allowedNodeTypes"])
+        self.assertIn("formula_or_algorithm", graph["allowedNodeTypes"])
+        self.assertEqual(
+            set(graph["allowedRelationTypes"]),
+            {"prerequisite_of", "belongs_to", "related_to", "easy_to_confuse_with"},
+        )
+        node_types = {node["type"] for node in graph["nodes"]}
+        self.assertIn("chapter", node_types)
+        self.assertIn("concept", node_types)
+        self.assertIn("exam_point", node_types)
+        self.assertIn("formula_or_algorithm", node_types)
+        self.assertTrue(all(node["sourceChunkIds"] for node in graph["nodes"] if node["type"] != "external_prerequisite"))
+        link_types = {link["type"] for link in graph["links"]}
+        self.assertIn("belongs_to", link_types)
+        self.assertIn("related_to", link_types)
+        self.assertIn("easy_to_confuse_with", link_types)
+        self.assertEqual(graph["metadata"]["chapterSource"], "document_headings_first")
+        self.assertTrue(graph["metadata"]["externalPrerequisitesEnabled"])
+
+    def test_ingest_chapter_learning_route_marks_external_prerequisites(self):
+        with patch("knowbook_api.views.get_ragflow_client", return_value=None), patch(
+            "knowbook_api.views.get_llm_client", return_value=None
+        ):
+            response = self.client.post(
+                "/api/ingest",
+                data=json.dumps(
+                    {
+                        "documents": [
+                            {
+                                "name": "rmq-chapter.md",
+                                "text": (
+                                    "# RMQ 专题\n"
+                                    "二维前缀和可以解决静态矩形求和，但要先理解一维前缀和。\n"
+                                    "高频考法：区分二维前缀和与线段树的适用场景。\n"
+                                ),
+                            }
+                        ],
+                        "graphMode": "chapter_learning_route",
+                    }
+                ),
+                content_type="application/json",
+            )
+
+        self.assertEqual(response.status_code, 200)
+        graph = response.json()["graph"]
+        external_nodes = [node for node in graph["nodes"] if node["type"] == "external_prerequisite"]
+        self.assertTrue(external_nodes)
+        self.assertTrue(all(node["metadata"].get("external") for node in external_nodes))
+        self.assertTrue(any(link["type"] == "prerequisite_of" for link in graph["links"]))
 
     def test_ingest_batches_full_chunk_set_for_route_summary(self):
         class RouteSummaryLLMClient:

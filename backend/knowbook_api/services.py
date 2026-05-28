@@ -25,6 +25,7 @@ def _empty_ai_state():
         "nodeExplanations": {},
         "aiStatus": {"enabled": False, "engine": "local", "message": "LLM is not configured."},
         "chunkingMode": "local_fallback",
+        "ragflow": {"enabled": False, "ready": True, "status": "disabled", "documentIds": [], "error": None},
     }
 
 

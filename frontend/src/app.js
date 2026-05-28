@@ -17,6 +17,7 @@
   gradeTargetedExercises,
   gradeQuiz,
   highlightKnowledgePath,
+  inferCoreConcepts,
   localCitationsFromDocuments,
   normalizeChunkOptions,
   relevantSnippets,
@@ -140,6 +141,7 @@ function renderChunks() {
     const frag = document.createDocumentFragment();
     for (let i = start; i < end; i++) {
       const chunk = chunks[i];
+      const concepts = chunk.concepts?.length ? chunk.concepts : inferCoreConcepts(chunk.text, 6);
       const isLong = chunk.text.length > 150;
       const textPreview = chunk.text.slice(0, 150);
       const card = document.createElement("article");
@@ -151,10 +153,12 @@ function renderChunks() {
         + '<span>p.' + (chunk.page || 1) + '</span>'
         + (chunk.score !== undefined ? '<span>score ' + chunk.score + '</span>' : '')
         + '</div>'
+        + '<div style="font-size:12px;color:var(--lavender-deep);font-weight:800;margin-bottom:6px">核心标签：' + (concepts.map(function(t) { return escapeHtml(t); }).join("、") || "暂无概念标签") + '</div>'
         + '<div>' + escapeHtml(textPreview) + (isLong ? "..." : "") + '</div>'
         + (isLong ? '<button class="chunk-toggle-btn">展开全文</button>' : '')
         + '<div class="chunk-metadata-expanded">'
         + '<strong>完整内容：</strong><br>' + escapeHtml(chunk.text)
+        + (concepts.length ? '<div style="margin-top:6px"><strong>核心标签：</strong>' + concepts.map(function(t) { return escapeHtml(t); }).join("、") + '</div>' : '')
         + (chunk.tokens ? '<div style="margin-top:6px"><strong>关键词：</strong>' + chunk.tokens.slice(0, 10).map(function(t) { return escapeHtml(t); }).join(", ") + '</div>' : '')
         + (chunk.matchedTerms ? '<div style="margin-top:4px"><strong>命中词：</strong>' + chunk.matchedTerms.map(function(t) { return escapeHtml(t); }).join(", ") + '</div>' : '')
         + '</div>';
@@ -651,6 +655,7 @@ function renderCitations(result) {
           <strong>Top ${index + 1} / ${escapeHtml(chunk.source)}</strong>
           <span>page ${chunk.page} · score ${chunk.score}</span>
         </div>
+        <small>概念标签：${(chunk.concepts?.length ? chunk.concepts : (chunk.matchedTerms?.length ? chunk.matchedTerms : inferCoreConcepts(chunk.text, 6))).map(escapeHtml).join("、") || "暂无概念标签"}</small>
         <p>${escapeHtml(chunk.text)}</p>
         <small>命中词：${chunk.matchedTerms.map(escapeHtml).join("、") || "弱相关"}</small>
       </article>

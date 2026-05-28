@@ -17,7 +17,7 @@ if not exist manage.py (
 
 :: 启动 Django 开发服务器
 echo ✅ 已进入 backend 目录，准备启动服务器...
-python manage.py runserver
+py manage.py runserver
 
 :: 如果启动失败，暂停查看错误信息
 if %errorlevel% neq 0 (
