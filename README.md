@@ -1,6 +1,6 @@
 ﻿# KnowBook Demo
 
-一个可直接运行的 CoursePilot AI 网页 Demo，用静态前端模拟 RAG 学习产品闭环。
+一个可直接运行的 CoursePilot AI 网页 Demo，用静态前端模拟 RAG 学习产品闭环
 
 ## 功能
 
@@ -22,7 +22,7 @@
 npm run serve
 ```
 
-然后访问 `http://127.0.0.1:4173`。
+然后访问 `http://127.0.0.1:4173`
 
 启动 Django API：
 
@@ -30,7 +30,7 @@ npm run serve
 npm run api
 ```
 
-`npm run api` 会自动在 `python`、`py`、`python3` 中选择可用命令，避免不同系统 Python 命令名不一致。
+`npm run api` 会自动在 `python`、`py`、`python3` 中选择可用命令，避免不同系统 Python 命令名不一致
 
 ## 目录结构
 
@@ -116,11 +116,11 @@ API:
 - `POST /api/v1/datasets/{dataset_id}/chunks`
 - `POST /api/v1/chats_openai/{chat_id}/chat/completions`
 
-KnowBook 的 Django 后端会作为代理层保存 API Key，前端不会直接访问 RAGFlow。
+KnowBook 的 Django 后端会作为代理层保存 API Key，前端不会直接访问 RAGFlow
 
 ## 可选大模型回答
 
-如果暂时不接 RAGFlow，也可以给本地 RAG 检索结果接一个 OpenAI-compatible 大模型。配置后，`POST /api/ask` 会先检索课程片段，再把片段交给大模型生成自然回答，而不是使用模板回答。
+如果暂时不接 RAGFlow，也可以给本地 RAG 检索结果接一个 OpenAI-compatible 大模型。配置后，`POST /api/ask` 会先检索课程片段，再把片段交给大模型生成自然回答，而不是使用模板回答
 
 ```powershell
 cd C:\PROJECT\KnowBook
@@ -138,7 +138,7 @@ npm run api
 C:\PROJECT\KnowBook\backend\.env
 ```
 
-填写好后重新运行 `npm run api` 即可。
+填写好后重新运行 `npm run api` 即可
 
 兼容本地模型网关、OneAPI、OpenAI-compatible 服务。也可以使用：
 
