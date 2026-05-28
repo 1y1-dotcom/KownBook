@@ -1,9 +1,34 @@
+export { escapeHtml, renderInlineMarkdown, renderMarkdown, enhanceMathRendering, setMarkdownContent } from "./markdown.js";
+
 const STOP_WORDS = new Set([
   "的", "了", "和", "是", "在", "我", "你", "他", "她", "它", "也", "就", "都", "而",
   "及", "与", "或", "一个", "可以", "应该", "什么", "为什么", "怎么", "如何", "需要",
   "this", "that", "with", "from", "into", "about", "what", "why", "how", "the", "and",
   "for", "are", "is", "to", "of", "in", "on"
 ]);
+
+// 同义词映射
+const SYNONYM_MAP = {
+  "st表": ["st表", "稀疏表", "sparse table"],
+  "线段树": ["线段树", "segment tree"],
+  "前缀和": ["前缀和", "prefix sum", "二维前缀和"],
+  "tcp": ["tcp", "传输控制协议"],
+  "udp": ["udp", "用户数据报协议"],
+  "mmu": ["mmu", "内存管理单元"],
+  "rag": ["rag", "检索增强生成"],
+  "llm": ["llm", "大语言模型", "大模型"],
+  "虚拟内存": ["虚拟内存", "virtual memory"],
+  "缺页异常": ["缺页异常", "缺页中断", "page fault"],
+};
+const _SYNONYM_REVERSE = {};
+for (const [canonical, aliases] of Object.entries(SYNONYM_MAP)) {
+  for (const alias of aliases) {
+    _SYNONYM_REVERSE[alias.toLowerCase()] = canonical;
+  }
+}
+function resolveSynonym(term) {
+  return _SYNONYM_REVERSE[term.toLowerCase()] || term.toLowerCase();
+}
 
 const DEFAULT_TEXT = `CoursePilot AI 是一个面向学生的 AI 资料学习系统。用户上传课程资料后，系统会解析文件、切分文本、建立知识库，并基于资料进行问答。
 
@@ -322,9 +347,12 @@ export function gradeQuiz(quiz, answers) {
     const answer = normalizeText(answers[item.id] || "");
     const expectedTerms = tokenize(item.answer).slice(0, 8);
     const answerTerms = new Set(tokenize(answer));
-    const matched = expectedTerms.filter((term) => answerTerms.has(term));
+    // 同义词匹配：将答案词和期望词都映射到标准形式
+    const answerCanonical = new Set([...answerTerms].map(t => resolveSynonym(t)));
+    answerTerms.forEach(t => answerCanonical.add(t));
+    const matched = expectedTerms.filter((term) => answerTerms.has(term) || answerCanonical.has(resolveSynonym(term)));
     const ratio = expectedTerms.length ? matched.length / expectedTerms.length : 0;
-    const correct = ratio >= 0.25 || answer.length >= 16;
+    const correct = ratio >= 0.25;
     return {
       id: item.id,
       correct,
@@ -400,72 +428,7 @@ function _buildPhraseGraphData(kb) {
     };
   });
 
-  var nodeMap = Object.fromEntries(nodes.map(function(n) { return [n.id, n]; }));
-  var linkSet = new Set();
-  var links = [];
-
-  for (var ci = 0; ci < (kb?.chunks || []).length; ci++) {
-    var chunk = (kb?.chunks || [])[ci];
-    var chunkNodes = nodes.filter(function(n) { return (chunk.text || "").includes(n.name); });
-    var ids = chunkNodes.map(function(n) { return n.id; }).slice(0, 6);
-
-    for (var i = 0; i < ids.length; i++) {
-      for (var j = i + 1; j < Math.min(i + 3, ids.length); j++) {
-        if (ids[i] === ids[j]) continue;
-        var key = ids[i] + "|" + ids[j];
-        if (linkSet.has(key)) continue;
-        linkSet.add(key);
-        var rel = _inferRelation(nodeMap[ids[i]], nodeMap[ids[j]], [chunk]);
-        links.push({
-          id: "edge-" + ids[i] + "-" + ids[j],
-          source: ids[i], target: ids[j],
-          type: rel.type, label: rel.label, value: rel.label,
-          weight: rel.type === "frequent_cooccur" ? 2 : 1,
-          sourceChunkId: chunk.id
-        });
-      }
-    }
-  }
-
-  // Fallback same-category links
-  if (links.length < Math.max(2, nodes.length - 1)) {
-    var byCategory = {};
-    for (var ni = 0; ni < nodes.length; ni++) {
-      var cat = nodes[ni].category || "核心概念";
-      if (!byCategory[cat]) byCategory[cat] = [];
-      byCategory[cat].push(nodes[ni]);
-    }
-    for (var ck = 0; ck < Object.keys(byCategory).length; ck++) {
-      var catKey = Object.keys(byCategory)[ck];
-      var catNodes = byCategory[catKey];
-      for (var ci2 = 0; ci2 < catNodes.length - 1; ci2++) {
-        var ckey = catNodes[ci2].id + "|" + catNodes[ci2 + 1].id;
-        if (!linkSet.has(ckey)) {
-          linkSet.add(ckey);
-          links.push({
-            id: "edge-cat-" + catNodes[ci2].id + "-" + catNodes[ci2 + 1].id,
-            source: catNodes[ci2].id, target: catNodes[ci2 + 1].id,
-            type: "same_category", label: "同类概念", value: "同类概念", weight: 1
-          });
-        }
-      }
-    }
-  }
-
-  // Final chain fallback
-  if (links.length < nodes.length - 1) {
-    for (var ni2 = 0; ni2 < nodes.length - 1; ni2++) {
-      var ckey2 = nodes[ni2].id + "|" + nodes[ni2 + 1].id;
-      if (!linkSet.has(ckey2)) {
-        linkSet.add(ckey2);
-        links.push({
-          id: "edge-chain-" + ni2,
-          source: nodes[ni2].id, target: nodes[ni2 + 1].id,
-          type: "related", label: "知识链", value: "知识链", weight: 1
-        });
-      }
-    }
-  }
+  var links = _buildCooccurrenceLinks(nodes, kb);
 
   return {
     engine: "KnowBook RAG-Phrase GraphRAG JSON",
@@ -476,7 +439,7 @@ function _buildPhraseGraphData(kb) {
     allowedRelationTypes: ["frequent_cooccur", "cooccur", "same_category", "leads_to", "depends_on", "related"],
     categories: categories,
     nodes: nodes,
-    links: links.slice(0, 40)
+    links: links
   };
 }
 
@@ -799,7 +762,9 @@ export function gradeTargetedExercises(exercises, answers) {
   const feedback = exercises.map((exercise) => {
     const userAnswer = (answers[exercise.id] || "").trim();
     const answerTerms = new Set(tokenize(userAnswer));
-    const matched = exercise.expectedKeywords.filter((keyword) => answerTerms.has(keyword));
+    const answerCanonical = new Set([...answerTerms].map(t => resolveSynonym(t)));
+    answerTerms.forEach(t => answerCanonical.add(t));
+    const matched = exercise.expectedKeywords.filter((keyword) => answerTerms.has(keyword) || answerCanonical.has(resolveSynonym(keyword)));
     const mastery = exercise.expectedKeywords.length
       ? Math.min(1, matched.length / Math.max(1, exercise.expectedKeywords.length))
       : (userAnswer.length >= 10 ? 0.4 : 0);
@@ -1023,147 +988,6 @@ export function withLearningRoute(graphData, kb) {
   return { ...graphData, ...route, contextCoverage: graphData.contextCoverage || { chunksRead: totalChunks, totalChunks, coverageRatio: totalChunks ? 1 : 0 }, contextBatches: graphData.contextBatches || Math.max(1, Math.ceil(totalChunks / 6) || 1), contextStrategy: graphData.contextStrategy || "full_batch_route_summarization" };
 }
 
-// ── MARKDOWN RENDERING ──
-
-function escapeHtml(value) {
-  let output = "";
-  for (const char of String(value ?? "")) {
-    const code = char.charCodeAt(0);
-    if (code === 38) output += "&amp;";
-    else if (code === 60) output += "&lt;";
-    else if (code === 62) output += "&gt;";
-    else if (code === 34) output += "&quot;";
-    else if (code === 39) output += "&#39;";
-    else output += char;
-  }
-  return output;
-}
-
-export function renderInlineMarkdown(text) {
-  const tokens = [];
-  function stash(html) {
-    const key = "@@TOKEN" + tokens.length + "@@";
-    tokens.push(html);
-    return key;
-  }
-  function restore(rendered) {
-    return rendered.replace(/@@TOKEN(\d+)@@/g, (_, index) => tokens[Number(index)] || "");
-  }
-  const withCode = String(text || "").replace(/`([^`]+)`/g, (_, code) => stash("<code>" + escapeHtml(code) + "</code>"));
-  const withMath = withCode.replace(/\$([^$\n]+)\$/g, (_, expr) => stash("<span class=\"math-inline\" data-math=\"" + escapeHtml(expr.trim()) + "\">" + escapeHtml(expr.trim()) + "</span>"));
-  return restore(escapeHtml(withMath).replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>"));
-}
-
-export function renderMarkdown(markdown) {
-  const text = String(markdown || "").replace(/\r\n/g, "\n").trim();
-  if (!text) return "<p>暂无内容。</p>";
-  const html = [];
-  const lines = text.split("\n");
-  const listStack = [];
-  let paraLines = [];
-  function flushPara() {
-    if (!paraLines.length) return;
-    html.push("<p>" + renderInlineMarkdown(paraLines.join(" ")) + "</p>");
-    paraLines = [];
-  }
-  function flushAll() {
-    while (listStack.length) {
-      const level = listStack.pop();
-      if (level.liOpen) html.push("</li>");
-      html.push("</" + level.type + ">");
-    }
-  }
-  function closeListsTo(indent) {
-    while (listStack.length && listStack[listStack.length - 1].indent > indent) {
-      const level = listStack.pop();
-      if (level.liOpen) html.push("</li>");
-      html.push("</" + level.type + ">");
-    }
-  }
-  function ensureList(type, indent) {
-    closeListsTo(indent);
-    let current = listStack[listStack.length - 1];
-    if (current && indent === current.indent && current.type !== type) {
-      const level = listStack.pop();
-      if (level.liOpen) html.push("</li>");
-      html.push("</" + level.type + ">");
-      current = listStack[listStack.length - 1];
-    }
-    if (!current || indent > current.indent) {
-      html.push("<" + type + ">");
-      listStack.push({ type, indent, liOpen: false });
-      return;
-    }
-    if (indent === current.indent && current.liOpen) {
-      html.push("</li>");
-      current.liOpen = false;
-    }
-  }
-
-  let index = 0;
-  while (index < lines.length) {
-    const line = lines[index];
-    const indent = (line.match(/^\s*/) || [""])[0].length;
-    const trimmed = line.trim();
-    if (!trimmed) { flushPara(); flushAll(); index++; continue; }
-
-    if (trimmed.startsWith("$$")) {
-      flushPara(); flushAll();
-      let expr = "";
-      if (trimmed === "$$") {
-        const mathLines = []; index++;
-        while (index < lines.length && lines[index].trim() !== "$$") { mathLines.push(lines[index]); index++; }
-        expr = mathLines.join("\n");
-      } else if (trimmed.endsWith("$$") && trimmed.length > 4) {
-        expr = trimmed.slice(2, -2);
-      } else {
-        const mathLines = [trimmed.slice(2)]; index++;
-        while (index < lines.length) { const ml = lines[index]; if (ml.trim().endsWith("$$")) { mathLines.push(ml.trim().slice(0, -2)); break; } mathLines.push(ml); index++; }
-        expr = mathLines.join("\n");
-      }
-      html.push("<div class=\"math-block\" data-math=\"" + escapeHtml(expr.trim()) + "\">" + escapeHtml(expr.trim()) + "</div>");
-      index++; continue;
-    }
-
-    const heading = trimmed.match(/^(#{1,6})\s+(.*)$/);
-    if (heading) {
-      flushPara(); flushAll();
-      const level = Math.min(3, heading[1].length);
-      html.push("<h" + level + ">" + renderInlineMarkdown(heading[2]) + "</h" + level + ">");
-      index++; continue;
-    }
-
-    const ulMatch = trimmed.match(/^[-*]\s+(.*)$/);
-    if (ulMatch) { flushPara(); ensureList("ul", indent); html.push("<li>" + renderInlineMarkdown(ulMatch[1])); listStack[listStack.length - 1].liOpen = true; index++; continue; }
-
-    const olMatch = trimmed.match(/^\d+\.\s+(.*)$/);
-    if (olMatch) { flushPara(); ensureList("ol", indent); html.push("<li>" + renderInlineMarkdown(olMatch[1])); listStack[listStack.length - 1].liOpen = true; index++; continue; }
-
-    flushAll();
-    paraLines.push(trimmed);
-    index++;
-  }
-  flushPara(); flushAll();
-  return html.join("");
-}
-
-export function enhanceMathRendering(root) {
-  if (!root || typeof root.querySelectorAll !== "function") return;
-  const tryRender = (node, displayMode) => {
-    const source = node.getAttribute("data-math") || node.textContent || "";
-    if (window.katex?.render) {
-      try { window.katex.render(source, node, { displayMode, throwOnError: false, strict: "ignore" }); return; } catch (_) {}
-    }
-    node.textContent = source;
-  };
-  root.querySelectorAll(".math-inline").forEach(node => tryRender(node, false));
-  root.querySelectorAll(".math-block").forEach(node => tryRender(node, true));
-}
-
-export function setMarkdownContent(container, markdown) {
-  container.innerHTML = renderMarkdown(markdown);
-  enhanceMathRendering(container);
-}
 
 // ── SNIPPET / SUMMARY ──
 
@@ -1351,16 +1175,20 @@ function _mergeDynamicNodes(existingNodes, dynamicNodes) {
   return [...existingNodes, ...dynamicNodes.filter(n => !existingIds.has(n.id))];
 }
 
-function _buildDynamicLinks(nodes, kb) {
+/**
+ * 从节点共现关系构建图谱链接，包含三级 fallback：
+ * 1. chunk 内共现链接
+ * 2. 同类别链接
+ * 3. 链式兜底链接
+ */
+function _buildCooccurrenceLinks(nodes, kb) {
   const links = [];
   const nodeMap = Object.fromEntries(nodes.map(n => [n.id, n]));
   const linkSet = new Set();
 
-  // Link nodes that co-occur in the same chunk
   for (const chunk of kb?.chunks || []) {
     const chunkNodes = nodes.filter(n => (chunk.text || "").includes(n.name));
     const chunkIds = chunkNodes.map(n => n.id).slice(0, 6);
-
     for (let i = 0; i < chunkIds.length; i++) {
       for (let j = i + 1; j < Math.min(i + 3, chunkIds.length); j++) {
         const srcId = chunkIds[i];
@@ -1369,17 +1197,11 @@ function _buildDynamicLinks(nodes, kb) {
         const key = srcId + "|" + tgtId;
         if (linkSet.has(key)) continue;
         linkSet.add(key);
-
-        const srcNode = nodeMap[srcId];
-        const tgtNode = nodeMap[tgtId];
-        const rel = _inferRelation(srcNode, tgtNode, [chunk]);
+        const rel = _inferRelation(nodeMap[srcId], nodeMap[tgtId], [chunk]);
         links.push({
           id: "edge-" + srcId + "-" + tgtId,
-          source: srcId,
-          target: tgtId,
-          type: rel.type,
-          label: rel.label,
-          value: rel.label,
+          source: srcId, target: tgtId,
+          type: rel.type, label: rel.label, value: rel.label,
           weight: rel.type === "frequent_cooccur" ? 2 : 1,
           sourceChunkId: chunk.id
         });
@@ -1387,7 +1209,6 @@ function _buildDynamicLinks(nodes, kb) {
     }
   }
 
-  // Fallback: connect nodes within the same category if they have few links
   if (links.length < Math.max(2, nodes.length - 1)) {
     const byCategory = {};
     for (const node of nodes) {
@@ -1403,19 +1224,14 @@ function _buildDynamicLinks(nodes, kb) {
           linkSet.add(key);
           links.push({
             id: "edge-cat-" + catNodes[i].id + "-" + catNodes[i + 1].id,
-            source: catNodes[i].id,
-            target: catNodes[i + 1].id,
-            type: "same_category",
-            label: "同类概念",
-            value: "同类概念",
-            weight: 1
+            source: catNodes[i].id, target: catNodes[i + 1].id,
+            type: "same_category", label: "同类概念", value: "同类概念", weight: 1
           });
         }
       }
     }
   }
 
-  // Final fallback: ensure nodes are connected in a chain
   if (links.length < nodes.length - 1) {
     for (let i = 0; i < nodes.length - 1; i++) {
       const key = nodes[i].id + "|" + nodes[i + 1].id;
@@ -1423,16 +1239,16 @@ function _buildDynamicLinks(nodes, kb) {
         linkSet.add(key);
         links.push({
           id: "edge-chain-" + i,
-          source: nodes[i].id,
-          target: nodes[i + 1].id,
-          type: "related",
-          label: "知识链",
-          value: "知识链",
-          weight: 1
+          source: nodes[i].id, target: nodes[i + 1].id,
+          type: "related", label: "知识链", value: "知识链", weight: 1
         });
       }
     }
   }
 
   return links.slice(0, 40);
+}
+
+function _buildDynamicLinks(nodes, kb) {
+  return _buildCooccurrenceLinks(nodes, kb);
 }

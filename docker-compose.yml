@@ -1,0 +1,15 @@
+services:
+  knowbook:
+    build: .
+    ports:
+      - "5000:5000"
+    env_file:
+      - backend/.env
+    environment:
+      - DJANGO_ALLOWED_HOSTS=*
+    volumes:
+      - db-data:/app/backend
+    restart: unless-stopped
+
+volumes:
+  db-data:

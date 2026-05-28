@@ -11,8 +11,18 @@
     });
 
     if (!response.ok) {
-      const message = await response.text();
-      throw new Error(`Django API 请求失败 ${response.status}: ${message}`);
+      let message = `HTTP ${response.status}`;
+      try {
+        const body = await response.text();
+        try {
+          const parsed = JSON.parse(body);
+          message = parsed.error || parsed.message || message;
+        } catch (_) {
+          message = `${response.status}: ${body.slice(0, 100)}`;
+        }
+      } catch (_) {
+      }
+      throw new Error(`Django API 请求失败 ${message}`);
     }
 
     return response.json();

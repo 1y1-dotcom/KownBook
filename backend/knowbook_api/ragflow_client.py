@@ -129,14 +129,18 @@ class RAGFlowClient:
             return reference.get("chunks") or reference.get("documents") or reference.get("data") or []
         return []
 
+    def _extract_page(self, item, index):
+        page = item.get("page") or item.get("page_num") or item.get("page_number") or 1
+        if isinstance(page, list):
+            page = page[0] if page else 1
+        return page
+
     def _to_citations(self, references):
         citations = []
         for index, item in enumerate(references or []):
             if not isinstance(item, dict):
                 continue
-            page = item.get("page") or item.get("page_num") or item.get("page_number") or 1
-            if isinstance(page, list):
-                page = page[0] if page else 1
+            page = self._extract_page(item, index)
             citations.append({
                 "source": item.get("source") or item.get("docnm_kwd") or item.get("document_name") or f"RAGFlow 文档 {index + 1}",
                 "page": page,
@@ -155,7 +159,7 @@ class RAGFlowClient:
             retrieved.append({
                 "id": item.get("id") or item.get("chunk_id") or f"ragflow-chunk-{index + 1}",
                 "source": item.get("source") or item.get("docnm_kwd") or item.get("document_name") or f"RAGFlow 文档 {index + 1}",
-                "page": (item.get("page_num") or [item.get("page") or 1])[0] if isinstance(item.get("page_num"), list) else item.get("page") or 1,
+                "page": self._extract_page(item, index),
                 "chunkIndex": item.get("chunkIndex") or index + 1,
                 "text": text,
                 "score": item.get("score") or item.get("similarity") or 0,

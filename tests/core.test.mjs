@@ -248,19 +248,22 @@ test("app renders deep AI chunks, answer sections, and graph explanations", () =
 });
 
 test("app-core renders answer and summary markdown when backend supplies md fields", () => {
-  const src = readFileSync(join(process.cwd(), "frontend", "src", "app-core.js"), "utf8");
+  const coreSrc = readFileSync(join(process.cwd(), "frontend", "src", "app-core.js"), "utf8");
+  const mdSrc = readFileSync(join(process.cwd(), "frontend", "src", "markdown.js"), "utf8");
 
-  assert.match(src, /export function renderMarkdown\(/);
-  assert.match(src, /setMarkdownContent/);
-  assert.match(src, /enhanceMathRendering/);
-  assert.match(src, /renderInlineMarkdown/);
+  assert.match(mdSrc, /export function renderMarkdown\(/);
+  assert.match(mdSrc, /setMarkdownContent/);
+  assert.match(mdSrc, /enhanceMathRendering/);
+  assert.match(mdSrc, /renderInlineMarkdown/);
+  assert.match(coreSrc, /export \{.*renderMarkdown.*\} from/);
 });
 
 test("app removes artificial ingest delay and promotes rich answer cards", () => {
   const html = readFileSync(join(process.cwd(), "frontend", "index.html"), "utf8");
+  const css = readFileSync(join(process.cwd(), "frontend", "styles", "main.css"), "utf8");
 
   assert.doesNotMatch(html, /setTimeout\(run,600\)/);
-  assert.match(html, /\.chat-bubble\.bot\.rich/);
+  assert.match(css, /\.chat-bubble\.bot\.rich/);
 });
 
 test("extractKnowledgeGraph auto-detects algorithm problem-solution mode", () => {
@@ -360,7 +363,7 @@ function extractFunctionSource(html, name) {
 }
 
 function loadMarkdownRenderer() {
-  const src = readFileSync(join(process.cwd(), "frontend", "src", "app-core.js"), "utf8");
+  const src = readFileSync(join(process.cwd(), "frontend", "src", "markdown.js"), "utf8");
   const script = [
     extractFunctionSource(src, "escapeHtml"),
     extractFunctionSource(src, "renderInlineMarkdown"),

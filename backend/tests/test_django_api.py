@@ -781,7 +781,7 @@ class KnowBookDjangoApiTests(unittest.TestCase):
         self.assertIn("- Build a cumulative array once", payload["summaryMd"])
 
     def test_build_summary_markdown_keeps_embedded_markdown_as_blocks(self):
-        from knowbook_api.views import build_summary_markdown
+        from knowbook_api.serializers import build_summary_markdown
 
         summary_md = build_summary_markdown(
             {
@@ -924,7 +924,7 @@ class KnowBookDjangoApiTests(unittest.TestCase):
         self.assertTrue(any(link["type"] == "styled_by" for link in graph["links"]))
 
     def test_normalize_graph_downgrades_invalid_types_to_template_whitelist(self):
-        from knowbook_api.views import normalize_graph
+        from knowbook_api.services import normalize_graph
 
         kb = {"chunks": [{"id": "chunk-1", "text": "二维 RMQ uses ST table."}]}
         normalized = normalize_graph(

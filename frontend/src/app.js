@@ -7,6 +7,7 @@
   documentFormat,
   documentMime,
   enhanceMathRendering,
+  escapeHtml,
   estimateRagMetrics,
   extractKnowledgeGraph,
   generateQuiz,
@@ -28,6 +29,8 @@
 } from "./app-core.js";
 import { createApiClient } from "./api-client.js";
 
+const DEFAULT_EVAL_QUESTION = "RAG 为什么需要引用来源？";
+
 const state = {
   documents: [],
   kb: buildKnowledgeBase(getDefaultDocuments()),
@@ -48,15 +51,6 @@ let graphChart = null;
 
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
-
-function escapeHtml(value) {
-  return String(value)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#039;");
-}
 
 function setActiveTab(tabId) {
   $$(".nav-button").forEach((button) => {
@@ -88,7 +82,8 @@ function setApiMessage(message, type = "muted") {
 
 function refreshApiClient() {
   var url = ($("#apiBaseUrl").value || "").trim();
-  state.apiClient = createApiClient({ baseUrl: url || "" });
+  // 空字符串会让 JS 默认参数失效，必须显式传 undefined 才能命中默认值
+  state.apiClient = createApiClient({ baseUrl: url || undefined });
 }
 
 function selectedGraphMode() {
@@ -199,7 +194,7 @@ function getGraphNodeColor(node) {
 function renderGraphData() {
   state.graph = state.graph ?? extractKnowledgeGraph(state.kb, { graphMode: selectedGraphMode() });
   state.graph = withLearningRoute(state.graph, state.kb);
-  state.graphPath = state.graphPath ?? highlightKnowledgePath(state.graph, state.lastAnswer, "RAG 为什么需要引用来源？");
+  state.graphPath = state.graphPath ?? highlightKnowledgePath(state.graph, state.lastAnswer, DEFAULT_EVAL_QUESTION);
 
   const graphData = state.graph;
   const weakIds = new Set(Object.entries(state.nodeMastery)
@@ -534,7 +529,7 @@ function renderPlan() {
 }
 
 function renderMetrics() {
-  const question = $("#evalQuestion").value || "RAG 为什么需要引用来源？";
+  const question = $("#evalQuestion").value || DEFAULT_EVAL_QUESTION;
   const answer = answerQuestion(state.kb, question);
   const metrics = estimateRagMetrics(state.kb, question, answer);
   const rows = [
@@ -555,14 +550,18 @@ function renderMetrics() {
     .join("");
 }
 
+var _notificationStyleInjected = false;
 function showNotification(msg, type) {
   type = type || "info";
+  if (!_notificationStyleInjected) {
+    var style = document.createElement("style");
+    style.textContent = "@keyframes slideIn{from{transform:translateY(20px);opacity:0}to{transform:translateY(0);opacity:1}}";
+    document.head.appendChild(style);
+    _notificationStyleInjected = true;
+  }
   var n = document.createElement("div");
   n.style.cssText = "position:fixed;bottom:28px;right:28px;z-index:9999;padding:12px 20px;border-radius:16px;font-family:var(--font);font-size:14px;font-weight:700;box-shadow:0 6px 24px rgba(200,80,160,.25);animation:slideIn .3s ease;background:" + (type === "warn" ? "var(--gold-light)" : "linear-gradient(135deg,var(--pink-light),var(--lavender-light))") + ";color:" + (type === "warn" ? "#7A4F00" : "var(--lavender-deep)") + ";border:1px solid " + (type === "warn" ? "rgba(255,204,92,.5)" : "rgba(176,138,232,.4)") + ";";
   n.textContent = msg;
-  var style = document.createElement("style");
-  style.textContent = "@keyframes slideIn{from{transform:translateY(20px);opacity:0}to{transform:translateY(0);opacity:1}}";
-  document.head.appendChild(style);
   document.body.appendChild(n);
   setTimeout(function() { n.remove(); }, 3000);
 }
@@ -674,7 +673,7 @@ function refreshAll() {
 function applyKnowledgePayload({ knowledgeBase, graph }) {
   state.kb = knowledgeBase;
   state.graph = graph ?? extractKnowledgeGraph(state.kb, { graphMode: selectedGraphMode() });
-  state.graphPath = highlightKnowledgePath(state.graph, state.lastAnswer, "RAG 为什么需要引用来源？");
+  state.graphPath = highlightKnowledgePath(state.graph, state.lastAnswer, DEFAULT_EVAL_QUESTION);
   state.quiz = generateQuiz(state.kb, 5);
   state.targetExercises = generateTargetedExercises(state.kb, state.graph, state.graphPath, 3);
   state.nodeMastery = {};
@@ -702,27 +701,21 @@ async function rebuildKnowledgeBase(documents) {
       setApiMessage("资料已发送到 Django 后端解析。", "ok");
     } catch (error) {
       console.error('[KnowBook] /api/ingest 请求失败:', error);
-      state.kb = buildKnowledgeBase(state.documents, { chunkSize, overlap });
-      state.graph = extractKnowledgeGraph(state.kb, { graphMode: selectedGraphMode() });
-      state.graphPath = highlightKnowledgePath(state.graph, state.lastAnswer, "RAG 为什么需要引用来源？");
-      state.quiz = generateQuiz(state.kb, 5);
-      state.targetExercises = generateTargetedExercises(state.kb, state.graph, state.graphPath, 3);
-      state.nodeMastery = {};
-      state.lastAnswer = null;
+      var localKb = buildKnowledgeBase(state.documents, { chunkSize, overlap });
+      applyKnowledgePayload({
+        knowledgeBase: localKb,
+        graph: extractKnowledgeGraph(localKb, { graphMode: selectedGraphMode() }),
+      });
       setApiMessage("Django API 不可用，已退回本地模拟：" + error.message, "error");
     }
   } else {
     var kbTimer = createTimer("buildKnowledgeBase");
-    state.kb = buildKnowledgeBase(state.documents, { chunkSize, overlap });
+    var localKb = buildKnowledgeBase(state.documents, { chunkSize, overlap });
     kbTimer.stop();
     var graphTimer = createTimer("Graph extraction");
-    state.graph = extractKnowledgeGraph(state.kb, { graphMode: selectedGraphMode() });
+    var localGraph = extractKnowledgeGraph(localKb, { graphMode: selectedGraphMode() });
     graphTimer.stop();
-    state.graphPath = highlightKnowledgePath(state.graph, state.lastAnswer, "RAG 为什么需要引用来源？");
-    state.quiz = generateQuiz(state.kb, 5);
-    state.targetExercises = generateTargetedExercises(state.kb, state.graph, state.graphPath, 3);
-    state.nodeMastery = {};
-    state.lastAnswer = null;
+    applyKnowledgePayload({ knowledgeBase: localKb, graph: localGraph });
   }
 
   var totalResult = totalTimer.stop();
@@ -752,17 +745,38 @@ function readFiles(files) {
 }
 
 function bindEvents() {
-  $$(".nav-button").forEach((button) => {
-    button.addEventListener("click", () => setActiveTab(button.dataset.tab));
+  // 防止所有 form 默认提交行为（避免页面刷新）
+  $$("form").forEach((form) => {
+    form.addEventListener("submit", (e) => e.preventDefault());
   });
 
-  $("#loadSampleBtn").addEventListener("click", () => {
+  // 防止 file input 选择文件后页面刷新
+  $("#fileInput").addEventListener("change", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.target.files.length) {
+      showNotification("已选择 " + e.target.files.length + " 个文件，点击「建立知识库」开始解析", "info");
+    }
+  });
+
+  $$(".nav-button").forEach((button) => {
+    button.addEventListener("click", (e) => {
+      e.preventDefault();
+      setActiveTab(button.dataset.tab);
+    });
+  });
+
+  $("#loadSampleBtn").addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
     $("#sourceText").value = "";
     rebuildKnowledgeBase(getDefaultDocuments());
     setActiveTab("workspace");
   });
 
-  $("#clearBtn").addEventListener("click", () => {
+  $("#clearBtn").addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
     $("#sourceText").value = "";
     $("#fileInput").value = "";
     rebuildKnowledgeBase([]);
@@ -784,7 +798,9 @@ function bindEvents() {
     syncChunkControlValues();
   });
 
-  $("#buildKbBtn").addEventListener("click", async () => {
+  $("#buildKbBtn").addEventListener("click", async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
     console.log('[KnowBook] 建立知识库按钮被点击');
     const pasted = $("#sourceText").value.trim();
     const uploaded = $("#fileInput").files.length ? await readFiles($("#fileInput").files) : [];
@@ -792,7 +808,7 @@ function bindEvents() {
       ...uploaded,
       ...(pasted ? [{ name: "粘贴资料.md", text: pasted }] : [])
     ];
-    rebuildKnowledgeBase(documents);
+    await rebuildKnowledgeBase(documents);
   });
 
   $("#apiModeToggle").addEventListener("change", async (event) => {
@@ -875,20 +891,26 @@ function bindEvents() {
     $("#questionInput").focus();
   });
 
-  $("#graphBtn").addEventListener("click", () => {
+  $("#graphBtn").addEventListener("click", (e) => {
+    e.preventDefault();
     state.graph = extractKnowledgeGraph(state.kb, { graphMode: selectedGraphMode() });
-    state.graphPath = highlightKnowledgePath(state.graph, state.lastAnswer, $("#questionInput").value || "RAG 为什么需要引用来源？");
+    state.graphPath = highlightKnowledgePath(state.graph, state.lastAnswer, $("#questionInput").value || DEFAULT_EVAL_QUESTION);
     state.targetExercises = generateTargetedExercises(state.kb, state.graph, state.graphPath, 3);
     renderGraphData();
   });
 
-  $("#jsonBtn").addEventListener("click", () => {
+  $("#jsonBtn").addEventListener("click", (e) => {
+    e.preventDefault();
     $("#graphJson").classList.toggle("visible");
   });
 
-  $("#summaryBtn").addEventListener("click", renderSummary);
+  $("#summaryBtn").addEventListener("click", (e) => {
+    e.preventDefault();
+    renderSummary();
+  });
 
-  $("#quizBtn").addEventListener("click", () => {
+  $("#quizBtn").addEventListener("click", (e) => {
+    e.preventDefault();
     state.quiz = generateQuiz(state.kb, 5);
     renderQuiz();
     $("#quizResult").innerHTML = "";
@@ -905,11 +927,15 @@ function bindEvents() {
     `;
   });
 
-  $("#planBtn").addEventListener("click", function() {
+  $("#planBtn").addEventListener("click", function(e) {
+    e.preventDefault();
     renderPlan();
     showNotification("学习路线已生成", "info");
   });
-  $("#evalBtn").addEventListener("click", renderMetrics);
+  $("#evalBtn").addEventListener("click", (e) => {
+    e.preventDefault();
+    renderMetrics();
+  });
 
   $("#targetPracticeForm").addEventListener("submit", async (event) => {
     console.log('[KnowBook] 针对性练习提交');
@@ -969,7 +995,7 @@ function bindEvents() {
 }
 
 state.graph = extractKnowledgeGraph(state.kb, { graphMode: selectedGraphMode() });
-state.graphPath = highlightKnowledgePath(state.graph, null, "RAG 为什么需要引用来源？");
+state.graphPath = highlightKnowledgePath(state.graph, null, DEFAULT_EVAL_QUESTION);
 $("#chunkSize").value = DEFAULT_CHUNK_OPTIONS.chunkSize;
 $("#overlap").value = DEFAULT_CHUNK_OPTIONS.overlap;
 syncChunkControlValues();

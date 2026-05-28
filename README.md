@@ -28,13 +28,26 @@ npm run serve
 
 ```text
 KnowBook/
-├─ frontend/          # 静态网页、ECharts 图谱、前端 RAG mock
+├─ frontend/              # 静态网页、ECharts 图谱、前端 RAG mock
 │  ├─ index.html
-│  ├─ styles.css
+│  ├─ styles/main.css
 │  └─ src/
-├─ backend/           # Django + RAGFlow-style mock API
-├─ tests/             # Node 自动化测试
-├─ package.json       # 前端服务、测试、API 启动脚本
+│     ├─ app.js           # UI 控制器
+│     ├─ app-core.js      # 核心业务逻辑
+│     └─ api-client.js    # Django API 客户端
+├─ backend/               # Django + RAGFlow-style mock API
+│  ├─ knowbook_api/
+│  │  ├─ views.py         # API 视图
+│  │  ├─ services.py      # 业务逻辑、状态管理
+│  │  ├─ serializers.py   # 请求解析、响应序列化
+│  │  ├─ middleware.py     # CORS 中间件
+│  │  ├─ llm_client.py    # LLM 客户端
+│  │  └─ ragflow_client.py # RAGFlow 客户端
+│  └─ ragflow_mock.py     # 本地 mock 引擎
+├─ tests/                 # Node 自动化测试
+├─ Dockerfile             # Docker 部署
+├─ docker-compose.yml     # Docker Compose 编排
+├─ package.json           # 前端服务、测试、API 启动脚本
 └─ README.md
 ```
 
@@ -132,5 +145,17 @@ $env:OPENAI_MODEL="你的模型名"
 ```bash
 npm test
 python -m unittest discover -s backend/tests
+```
+
+## Docker 部署
+
+```bash
+# 复制并填写环境变量
+cp backend/.env.example backend/.env
+
+# 构建并启动
+docker compose up --build -d
+
+# 访问 http://localhost:5000
 ```
 

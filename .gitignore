@@ -1,9 +1,32 @@
 __pycache__/
 *.pyc
-backend/db.sqlite3
-backend/.env
+*.pyo
+*.egg-info/
+dist/
+build/
+
+# Environment and secrets
+.env
+.env.local
+.env.*.local
+
+# Database
+*.sqlite3
+db.sqlite3
+
+# Node
 node_modules/
+
+# Test and IDE
 test-results/
+.coverage
+.pytest_cache/
 .workbuddy/
-.server*.log
+
+# Logs
 *.log
+.server*.log
+
+# OS
+.DS_Store
+Thumbs.db
