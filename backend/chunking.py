@@ -196,8 +196,6 @@ def build_knowledge_base(documents=None, chunk_size=None, overlap=None):
             "totalTerms": sum(len(chunk["tokens"]) for chunk in chunks),
         },
     }
-
-
 def build_semantic_knowledge_base(documents=None, semantic_chunks=None, chunk_options=None):
     documents = documents or [{"name": "CoursePilot AI 示例资料.md", "text": DEFAULT_TEXT}]
     normalized_docs = [
@@ -264,52 +262,46 @@ def build_semantic_knowledge_base(documents=None, semantic_chunks=None, chunk_op
     }
 
 
+def _lookup_term(term, term_freq):
+    """在词频表中查找 term，自动回退到同义词标准形式。返回 (命中次数, 标准形式)。"""
+    hits = term_freq.get(term, 0)
+    if hits:
+        return hits, term
+    canonical = resolve_synonym(term)
+    if canonical != term:
+        hits = term_freq.get(canonical, 0)
+    return hits, canonical
+
+
 def retrieve_chunks(kb, question, top_k=4):
     query_terms = tokenize(question)
     if not query_terms:
         return []
 
-    # 使用同义词扩展查询词
-    expanded_terms = set()
-    for term in query_terms:
-        expanded_terms.add(term)
-        expanded_terms.add(resolve_synonym(term))
-    expanded_terms = list(expanded_terms)
-
     idf = kb.get("idf", {})
     inverted_index = kb.get("invertedIndex", {})
 
-    # 通过倒排索引快速定位候选 chunk，避免全量遍历
+    # 倒排索引定位候选 chunk（含同义词扩展）
     candidate_ids = set()
-    for term in expanded_terms:
-        if term in inverted_index:
-            candidate_ids.update(inverted_index[term])
-        # 也检查同义词形式
+    for term in query_terms:
         canonical = resolve_synonym(term)
-        if canonical in inverted_index:
-            candidate_ids.update(inverted_index[canonical])
+        for t in (term, canonical):
+            if t in inverted_index:
+                candidate_ids.update(inverted_index[t])
 
     chunk_by_id = {chunk["id"]: chunk for chunk in kb.get("chunks", [])}
-    candidates = [chunk_by_id[cid] for cid in candidate_ids if cid in chunk_by_id]
-
-    # 如果倒排索引未命中，回退到全量遍历
-    if not candidates:
-        candidates = kb.get("chunks", [])
+    candidates = [chunk_by_id[cid] for cid in candidate_ids if cid in chunk_by_id] or kb.get("chunks", [])
 
     scored = []
     for chunk in candidates:
+        tf = chunk["termFrequency"]
         matched = []
-        tf_score = 0
+        tf_score = 0.0
         for term in query_terms:
-            hits = chunk["termFrequency"].get(term, 0)
-            # 也检查同义词
-            if not hits:
-                canonical = resolve_synonym(term)
-                if canonical != term:
-                    hits = chunk["termFrequency"].get(canonical, 0)
+            hits, canonical = _lookup_term(term, tf)
             if hits > 0:
                 matched.append(term)
-                idf_weight = idf.get(term, idf.get(resolve_synonym(term), 1.0))
+                idf_weight = idf.get(term, idf.get(canonical, 1.0))
                 tf_score += (1 + math.log(1 + hits)) * max(0.3, idf_weight)
 
         coverage = len(matched) / max(1, len(query_terms))
